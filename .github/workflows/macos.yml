@@ -1,5 +1,17 @@
 name: Package macOS
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac build host
+        type: choice
+        default: both
+        options:
+          - both
+          - macos-15
+          - macos-15-intel
+          - macos-26
+          - macos-26-intel
 
 permissions:
   contents: read
@@ -9,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel]
+        runner: ${{ fromJSON(inputs.runner == 'both' && '["macos-15","macos-15-intel"]' || format('["{0}"]', inputs.runner)) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     env:
