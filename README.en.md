@@ -4,19 +4,27 @@
 
 QueryDesk is a desktop client for MySQL, SQL Server, PostgreSQL, SQLite, and MariaDB built with Rust and egui. Browse tables, run SQL, edit schemas, and copy selected tables between databases in one window.
 
-**0.19.2** · Windows x64 / macOS · Simplified Chinese interface · [Apache-2.0](LICENSE)
+**0.20.0** · Windows x64 / macOS · Simplified Chinese interface · [Apache-2.0](LICENSE)
 
 ## Download
 
-This release adds table design and same-engine table copy for PostgreSQL, SQLite, and MariaDB. It also improves text rendering and responsiveness on Windows Remote Desktop. Save your queries and close the previous version before upgrading.
+**Upgrading from 0.19.2 or earlier?** Save your work, quit QueryDesk and install 0.20.0 manually once. Future updates are available from inside QueryDesk.
 
 | Platform | Installer | How to start |
 | --- | --- | --- |
-| Windows x64 | [Setup](https://github.com/yidashi/QueryDesk/releases/download/v0.19.2/QueryDesk-0.19.2-Windows-x64-Setup.exe) · [Portable ZIP](https://github.com/yidashi/QueryDesk/releases/download/v0.19.2/QueryDesk-0.19.2-Windows-x64-Portable.zip) | Run the installer or extract the ZIP and start `QueryDesk.exe`. |
-| Mac with Apple silicon | [ARM64 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.19.2/QueryDesk-0.19.2-macOS-arm64.dmg) | Open the disk image and drag QueryDesk to Applications. |
-| Mac with Intel processor | [Intel DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.19.2/QueryDesk-0.19.2-macOS-x86_64.dmg) | Open the disk image and drag QueryDesk to Applications. |
+| Windows x64 | [Setup](https://github.com/yidashi/QueryDesk/releases/download/v0.20.0/QueryDesk-0.20.0-Windows-x64-Setup.exe) · [Portable ZIP](https://github.com/yidashi/QueryDesk/releases/download/v0.20.0/QueryDesk-0.20.0-Windows-x64-Portable.zip) | Run the installer or extract the ZIP and start `QueryDesk.exe`. |
+| Mac with Apple silicon | [ARM64 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.20.0/QueryDesk-0.20.0-macOS-arm64.dmg) | Open the disk image and drag QueryDesk to Applications. |
+| Mac with Intel processor | [Intel DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.20.0/QueryDesk-0.20.0-macOS-x86_64.dmg) | Open the disk image and drag QueryDesk to Applications. |
 
-[Release notes](https://github.com/yidashi/QueryDesk/releases/tag/v0.19.2) · [SHA-256 checksums](https://github.com/yidashi/QueryDesk/releases/download/v0.19.2/SHA256SUMS.txt) · Windows builds are unsigned. Mac apps are ad hoc signed and have not been notarized by Apple. Persistent password storage is available only on Windows.
+[Release notes](https://github.com/yidashi/QueryDesk/releases/tag/v0.20.0) · [SHA-256 checksums](https://github.com/yidashi/QueryDesk/releases/download/v0.20.0/SHA256SUMS.txt) · Windows builds are unsigned. Mac apps are ad hoc signed and have not been notarized by Apple. Persistent password storage is available only on Windows.
+
+### Check for updates
+
+Open **帮助 → 检查更新** (Help → Check for updates), then choose **下载更新** (Download). QueryDesk downloads a matching stable release from GitHub and verifies its size and SHA-256. Save your work before choosing **退出并安装** (Quit and install).
+
+- Windows Setup opens the installer. The portable edition replaces `QueryDesk.exe` in place and restarts.
+- On Mac, run `QueryDesk.app` from a writable Applications folder. QueryDesk checks the bundle identifier, architecture, version and code signature before replacing the app and reopening it.
+- **启动时检查更新** (Check at startup) is off by default. Enabling it shows a notification only. You still choose when to download and install.
 
 ### Windows Server and Remote Desktop
 
