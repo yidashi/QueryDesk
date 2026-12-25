@@ -4,17 +4,27 @@
 
 QueryDesk 是用 Rust 和 egui 开发的桌面数据库客户端，支持 MySQL、SQL Server、PostgreSQL、SQLite 和 MariaDB。你可以在一个窗口里查表、写 SQL、修改表结构，也可以把选中的表复制到另一个数据库。
 
-**0.17.0** · Windows x64 / macOS · 简体中文界面 · [Apache-2.0](LICENSE)
+**0.19.2** · Windows x64 / macOS · 简体中文界面 · [Apache-2.0](LICENSE)
 
 ## 下载安装
 
+本版将表设计和同类型跨连接复制扩展到 PostgreSQL、SQLite 和 MariaDB，并改善了 Windows 远程桌面的显示和响应速度。升级前请先保存查询并关闭旧版。
+
 | 平台 | 下载 | 如何启动 |
 | --- | --- | --- |
-| Windows x64 | [安装版](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-Windows-x64-Setup.exe) · [免安装 ZIP](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-Windows-x64-Portable.zip) | 运行安装程序，或解压后双击 `QueryDesk.exe`。 |
-| Mac · Apple 芯片（M 系列） | [ARM64 版 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-macOS-arm64.dmg) | 打开磁盘映像，将 QueryDesk 拖入「应用程序」。 |
-| Mac · Intel 芯片 | [Intel 版 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-macOS-x86_64.dmg) | 打开磁盘映像，将 QueryDesk 拖入「应用程序」。 |
+| Windows x64 | [安装版](https://github.com/yidashi/QueryDesk/releases/download/v0.19.2/QueryDesk-0.19.2-Windows-x64-Setup.exe) · [免安装 ZIP](https://github.com/yidashi/QueryDesk/releases/download/v0.19.2/QueryDesk-0.19.2-Windows-x64-Portable.zip) | 运行安装程序，或解压后双击 `QueryDesk.exe`。 |
+| Mac · Apple 芯片（M 系列） | [ARM64 版 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.19.2/QueryDesk-0.19.2-macOS-arm64.dmg) | 打开磁盘映像，将 QueryDesk 拖入「应用程序」。 |
+| Mac · Intel 芯片 | [Intel 版 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.19.2/QueryDesk-0.19.2-macOS-x86_64.dmg) | 打开磁盘映像，将 QueryDesk 拖入「应用程序」。 |
 
-[全部版本和 SHA-256 校验值](https://github.com/yidashi/QueryDesk/releases) · Windows 程序未做发布者签名。Mac 应用使用临时签名，未经 Apple 公证。记住密码仅支持 Windows。
+[版本说明](https://github.com/yidashi/QueryDesk/releases/tag/v0.19.2) · [SHA-256 校验值](https://github.com/yidashi/QueryDesk/releases/download/v0.19.2/SHA256SUMS.txt) · Windows 程序未做发布者签名。Mac 应用使用临时签名，未经 Apple 公证。记住密码仅支持 Windows。
+
+### Windows Server 和远程桌面
+
+**适用环境**　Windows Server 2019 及更高版本的 x64 桌面体验版，使用上方的 Windows x64 安装包。Server Core 不在支持范围内。
+
+- 在 Windows Server 2019 上，已有通过 JumpServer 远程启动并进入 WARP 模式的反馈。Server 2022 和 2025 预期兼容，尚未实测。
+- 程序检测到远程桌面时自动使用 WARP 软件渲染，本地硬件渲染失败时也会切换到 WARP。标题栏显示「WARP」即可确认。
+- 如需手动启用，双击免安装版中的 `QueryDesk-Software.cmd`，或在程序目录运行 `.\QueryDesk.exe --software`。安装版可从开始菜单选择「QueryDesk (软件渲染)」。[启动排查](docs/guide.zh-CN.md#远程桌面启动排查)
 
 ![在对象列表中查看表注释，右侧显示选中表的字段、类型和注释](docs/images/objects.png)
 
@@ -27,7 +37,7 @@ QueryDesk 是用 Rust 和 egui 开发的桌面数据库客户端，支持 MySQL�
 | PostgreSQL 12+ | 默认端口 5432，初始数据库留空时使用 `postgres`，表名包含所属架构。 |
 | SQLite | 填写已有本地数据库文件的绝对路径，Windows 也可点击「浏览」选取文件，无需服务器和密码。 |
 
-五种数据库都支持浏览、查询、筛选、排序、CSV 导出和符合条件的表格编辑。可视化表设计和跨连接复制目前支持 MySQL 和 SQL Server，其他数据库可通过 SQL 修改表结构。
+五种数据库都支持浏览、查询、筛选、排序、CSV 导出、可视化表设计和同类型连接之间的多表复制。符合条件的表可直接编辑数据。PostgreSQL 可指定目标架构，SQLite 可在两个已有文件间复制。
 
 ## 从一张表开始
 
@@ -60,11 +70,11 @@ QueryDesk 是用 Rust 和 egui 开发的桌面数据库客户端，支持 MySQL�
 
 在源库按住 `Ctrl` 或 `Shift` 多选表，按 `Ctrl+C`。选中目标库后按 `Ctrl+V`，核对目标表名，再选「仅结构」或「结构和数据」。
 
-支持 MySQL InnoDB 到 MySQL、SQL Server 到 SQL Server。**复制数据会读取整张表，忽略当前筛选条件。** 每张表单独提交，取消后已完成的表仍会保留。外键、触发器和权限等不会迁移。详见[复制范围和限制](docs/guide.zh-CN.md#跨连接复制表)。
+源和目标必须选择相同的数据库类型，MySQL 和 MariaDB 要求源表使用 InnoDB。**复制数据会读取整张表，忽略当前筛选条件。** 每张表单独提交，取消后已完成的表仍会保留。外键、触发器和权限等不会迁移。详见[复制范围和限制](docs/guide.zh-CN.md#跨连接复制表)。
 
 ## 从源码构建
 
-开发环境使用 Rust 1.94.1。Windows 需要 Git、Rust MSVC 工具链、Visual Studio C++ 生成工具和 Windows SDK。运行程序需要支持 OpenGL 的显卡驱动。
+开发环境使用 Rust 1.94.1。Windows 需要 Git、Rust MSVC 工具链、Visual Studio C++ 生成工具和 Windows SDK。Windows 使用 Direct3D 11，macOS 和 Linux 使用 OpenGL。
 
 ```powershell
 git clone https://github.com/yidashi/QueryDesk.git

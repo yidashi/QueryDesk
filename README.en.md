@@ -4,17 +4,27 @@
 
 QueryDesk is a desktop client for MySQL, SQL Server, PostgreSQL, SQLite, and MariaDB built with Rust and egui. Browse tables, run SQL, edit schemas, and copy selected tables between databases in one window.
 
-**0.17.0** · Windows x64 / macOS · Simplified Chinese interface · [Apache-2.0](LICENSE)
+**0.19.2** · Windows x64 / macOS · Simplified Chinese interface · [Apache-2.0](LICENSE)
 
 ## Download
 
+This release adds table design and same-engine table copy for PostgreSQL, SQLite, and MariaDB. It also improves text rendering and responsiveness on Windows Remote Desktop. Save your queries and close the previous version before upgrading.
+
 | Platform | Installer | How to start |
 | --- | --- | --- |
-| Windows x64 | [Setup](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-Windows-x64-Setup.exe) · [Portable ZIP](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-Windows-x64-Portable.zip) | Run the installer or extract the ZIP and start `QueryDesk.exe`. |
-| Mac with Apple silicon | [ARM64 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-macOS-arm64.dmg) | Open the disk image and drag QueryDesk to Applications. |
-| Mac with Intel processor | [Intel DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-macOS-x86_64.dmg) | Open the disk image and drag QueryDesk to Applications. |
+| Windows x64 | [Setup](https://github.com/yidashi/QueryDesk/releases/download/v0.19.2/QueryDesk-0.19.2-Windows-x64-Setup.exe) · [Portable ZIP](https://github.com/yidashi/QueryDesk/releases/download/v0.19.2/QueryDesk-0.19.2-Windows-x64-Portable.zip) | Run the installer or extract the ZIP and start `QueryDesk.exe`. |
+| Mac with Apple silicon | [ARM64 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.19.2/QueryDesk-0.19.2-macOS-arm64.dmg) | Open the disk image and drag QueryDesk to Applications. |
+| Mac with Intel processor | [Intel DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.19.2/QueryDesk-0.19.2-macOS-x86_64.dmg) | Open the disk image and drag QueryDesk to Applications. |
 
-[All releases and SHA-256 checksums](https://github.com/yidashi/QueryDesk/releases) · Windows builds are unsigned. Mac apps are ad hoc signed and have not been notarized by Apple. Persistent password storage is available only on Windows.
+[Release notes](https://github.com/yidashi/QueryDesk/releases/tag/v0.19.2) · [SHA-256 checksums](https://github.com/yidashi/QueryDesk/releases/download/v0.19.2/SHA256SUMS.txt) · Windows builds are unsigned. Mac apps are ad hoc signed and have not been notarized by Apple. Persistent password storage is available only on Windows.
+
+### Windows Server and Remote Desktop
+
+QueryDesk targets Windows Server 2019 and later with Desktop Experience (x64). Use the Windows x64 packages above. Server Core is unsupported.
+
+- A user confirmed that QueryDesk launched in WARP mode on Windows Server 2019 through JumpServer. Server 2022 and 2025 are expected to work but have not been tested.
+- QueryDesk selects WARP software rendering for detected remote sessions and falls back to it if hardware rendering fails locally. Look for “WARP” in the title bar.
+- To force software rendering, open `QueryDesk-Software.cmd` in the extracted ZIP, choose “QueryDesk (软件渲染)” in the Start menu, or run `.\QueryDesk.exe --software` from the app folder. Check `%LOCALAPPDATA%\QueryDesk\startup.log` for startup diagnostics.
 
 ![The object list shows table comments. The details pane shows column names, types, and comments.](docs/images/objects.png)
 
@@ -27,7 +37,7 @@ QueryDesk is a desktop client for MySQL, SQL Server, PostgreSQL, SQLite, and Mar
 | PostgreSQL 12+ | Port 5432. The initial database defaults to `postgres`. Tables are grouped by database and identified by schema and name. |
 | SQLite | Open an existing local database by absolute path. Windows also has a file picker. No server or password is required. |
 
-All five engines support browsing, queries, filtering, sorting, CSV exports, and edits on eligible tables. Visual table design and cross-connection copy currently support MySQL and SQL Server. Use SQL for schema changes on the other engines.
+All five engines support browsing, queries, filtering, sorting, CSV exports, and edits on eligible tables. You can also design tables visually and copy multiple tables between connections of the same type. Choose a destination schema in PostgreSQL or copy between existing SQLite files.
 
 ## Explore your first table
 
@@ -60,11 +70,11 @@ Both screenshots use sample data.
 
 Use `Ctrl` or `Shift` to select multiple source tables, then press `Ctrl+C`. Select the destination database, press `Ctrl+V`, and review the target names. Choose **仅结构** (Structure only) or **结构和数据** (Structure and data).
 
-Supported paths are MySQL InnoDB to MySQL and SQL Server to SQL Server. **Copying data reads every row, regardless of the current filters.** Each table commits separately. Canceling leaves completed tables in place. The copy excludes foreign keys, triggers, and permissions. See the [full list of limitations in Chinese](docs/guide.zh-CN.md#跨连接复制表).
+Choose the same engine on both ends. MySQL and MariaDB require InnoDB source tables. **Copying data reads every row, regardless of the current filters.** Each table commits separately. Canceling leaves completed tables in place. The copy excludes foreign keys, triggers, and permissions. See the [full list of limitations in Chinese](docs/guide.zh-CN.md#跨连接复制表).
 
 ## Build from source
 
-Development uses Rust 1.94.1. On Windows, install Git, the Rust MSVC toolchain, Visual Studio C++ Build Tools, and the Windows SDK. The app requires an OpenGL-capable graphics driver.
+Development uses Rust 1.94.1. On Windows, install Git, the Rust MSVC toolchain, Visual Studio C++ Build Tools, and the Windows SDK. Windows uses Direct3D 11. macOS and Linux use OpenGL.
 
 ```powershell
 git clone https://github.com/yidashi/QueryDesk.git
