@@ -79,4 +79,6 @@ jobs:
           retention-days: 7
       - name: Run tests
         if: matrix.runner != 'cross-arm64'
-        run: cargo test --locked --release
+        run: |
+          cargo test --locked --release
+          cargo test --locked --release --bin querydesk mac_install_fixture -- --ignored

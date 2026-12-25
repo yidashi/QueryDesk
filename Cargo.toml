@@ -1,6 +1,6 @@
 [package]
 name = "querydesk"
-version = "0.19.2"
+version = "0.20.0"
 edition = "2024"
 description = "A desktop SQL client for MySQL, SQL Server, PostgreSQL, SQLite and MariaDB"
 repository = "https://github.com/yidashi/QueryDesk"
@@ -8,6 +8,8 @@ license = "Apache-2.0"
 
 [dependencies]
 bytes = "1"
+semver = "1"
+ureq = {version="3.6",default-features=false,features=["rustls-no-provider","rustls-webpki-roots"]}
 tokio-postgres = "0.7"
 tokio-postgres-rustls = "0.13"
 rustls = { version = "0.23", default-features = false, features = ["ring","std","tls12"] }
@@ -35,7 +37,12 @@ zeroize = "1.9"
 [target.'cfg(not(windows))'.dependencies]
 eframe = {version="0.31", default-features=false,features=["glow","default_fonts","x11","wayland"]}
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
+zip = {version="9.10", default-features=false,features=["deflate-flate2"]}
+flate2 = {version="1", default-features=false, features=["rust_backend"]}
 egui-directx11 = "0.8"
 egui-winit = { version="0.31", default-features=false, features=["clipboard"] }
 winit = { version="0.30", default-features=false, features=["rwh_06"] }

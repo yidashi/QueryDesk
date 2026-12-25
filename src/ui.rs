@@ -17,6 +17,7 @@ pub(crate) mod popup;
 mod table_selection;
 mod transfer;
 mod tree;
+mod updates;
 mod workspace;
 use tree::{Browser, Intent, Node};
 const BLUE: Color32 = Color32::from_rgb(26, 105, 189);
@@ -545,6 +546,7 @@ impl Browser {
     }
 }
 pub struct App {
+    updates: updates::Updates,
     groups: Groups,
     group_form: Option<GroupForm>,
     transfer: Option<transfer::CopyDialog>,
@@ -573,6 +575,7 @@ impl App {
             Groups::default()
         });
         Self {
+            updates: updates::Updates::new(),
             groups,
             group_form: None,
             transfer: None,
@@ -771,6 +774,7 @@ impl eframe::App for App {
 }
 impl App {
     pub(crate) fn draw(&mut self, ctx: &Context) {
+        self.updates.poll(ctx);
         while let Some(r) = self.w.poll() {
             if let Some(d) = self.transfer.as_mut().filter(|d| matches(d.waiting, r.id)) {
                 d.receive(r, &mut self.browser, &mut self.w, ctx)
@@ -809,6 +813,7 @@ impl App {
             self.browser.object_focus = false;
         }
         let shortcuts = self.form.is_none()
+            && !self.updates.visible
             && self.transfer.is_none()
             && self.delete.is_none()
             && self.group_form.is_none()
@@ -1016,6 +1021,14 @@ impl App {
                 popup::Choice::Cancel => self.delete = None,
                 _ => {}
             }
+        }
+        if !self.exit
+            && self
+                .updates
+                .dialog(ctx, self.w.pending > 0, !self.tabs.is_empty())
+        {
+            self.allow_close = true;
+            ctx.send_viewport_cmd(ViewportCommand::Close);
         }
         if self.exit {
             match popup::confirm(

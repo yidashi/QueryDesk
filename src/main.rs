@@ -6,6 +6,7 @@ mod runtime;
 mod sql;
 mod tabs;
 mod ui;
+mod update;
 mod vault;
 use egui::*;
 

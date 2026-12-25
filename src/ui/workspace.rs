@@ -77,6 +77,7 @@ impl App {
                         });
                         ui.menu_button("帮助", |ui| {
                             ui.strong(concat!("QueryDesk  ", env!("CARGO_PKG_VERSION")));
+                            self.updates.menu(ui);
                             for text in [
                                 "Ctrl+Q    新建查询",
                                 "Ctrl+R    运行所选或全部",
@@ -91,6 +92,7 @@ impl App {
                             }
                         });
                     });
+                    self.updates.badge(ui);
                 });
             });
         let home = self.objects || self.tabs.is_empty();
