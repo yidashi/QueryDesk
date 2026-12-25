@@ -4,25 +4,25 @@
 
 QueryDesk 是用 Rust 和 egui 开发的桌面数据库客户端，支持 MySQL、SQL Server、PostgreSQL、SQLite 和 MariaDB。你可以在一个窗口里查表、写 SQL、修改表结构，也可以把选中的表复制到另一个数据库。
 
-**0.20.0** · Windows x64 / macOS · 简体中文界面 · [Apache-2.0](LICENSE)
+**0.20.2** · Windows x64 / macOS · 简体中文界面 · [Apache-2.0](LICENSE)
 
 ## 下载安装
 
-**从 0.19.2 或更早版本升级**　请先保存查询、退出旧版，再手动安装一次 0.20.0。从这个版本起，可以在应用内检查更新。
+**升级到 0.20.2**　使用 0.20.0 或 0.20.1 时，打开「帮助 → 检查更新」。使用 0.19.2 或更早版本时，请先保存查询、退出旧版，再手动安装本版。
 
 | 平台 | 下载 | 如何启动 |
 | --- | --- | --- |
-| Windows x64 | [安装版](https://github.com/yidashi/QueryDesk/releases/download/v0.20.0/QueryDesk-0.20.0-Windows-x64-Setup.exe) · [免安装 ZIP](https://github.com/yidashi/QueryDesk/releases/download/v0.20.0/QueryDesk-0.20.0-Windows-x64-Portable.zip) | 运行安装程序，或解压后双击 `QueryDesk.exe`。 |
-| Mac · Apple 芯片（M 系列） | [ARM64 版 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.20.0/QueryDesk-0.20.0-macOS-arm64.dmg) | 打开磁盘映像，将 QueryDesk 拖入「应用程序」。 |
-| Mac · Intel 芯片 | [Intel 版 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.20.0/QueryDesk-0.20.0-macOS-x86_64.dmg) | 打开磁盘映像，将 QueryDesk 拖入「应用程序」。 |
+| Windows x64 | [安装版](https://github.com/yidashi/QueryDesk/releases/download/v0.20.2/QueryDesk-0.20.2-Windows-x64-Setup.exe) · [免安装 ZIP](https://github.com/yidashi/QueryDesk/releases/download/v0.20.2/QueryDesk-0.20.2-Windows-x64-Portable.zip) | 运行安装程序，或解压后双击 `QueryDesk.exe`。 |
+| Mac · Apple 芯片（M 系列） | [ARM64 版 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.20.2/QueryDesk-0.20.2-macOS-arm64.dmg) | 打开磁盘映像，将 QueryDesk 拖入「应用程序」。 |
+| Mac · Intel 芯片 | [Intel 版 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.20.2/QueryDesk-0.20.2-macOS-x86_64.dmg) | 打开磁盘映像，将 QueryDesk 拖入「应用程序」。 |
 
-[版本说明](https://github.com/yidashi/QueryDesk/releases/tag/v0.20.0) · [SHA-256 校验值](https://github.com/yidashi/QueryDesk/releases/download/v0.20.0/SHA256SUMS.txt) · Windows 程序未做发布者签名。Mac 应用使用临时签名，未经 Apple 公证。记住密码仅支持 Windows。
+[版本说明](https://github.com/yidashi/QueryDesk/releases/tag/v0.20.2) · [SHA-256 校验值](https://github.com/yidashi/QueryDesk/releases/download/v0.20.2/SHA256SUMS.txt) · Windows 程序未做发布者签名。Mac 应用使用临时签名，未经 Apple 公证。记住密码仅支持 Windows。
 
 ### 检查更新
 
 打开「帮助 → 检查更新」，选择「下载更新」。QueryDesk 会从 GitHub Releases 下载与当前平台和安装方式匹配的正式版，核对文件大小和 SHA-256。确认保存工作后，点击「退出并安装」。
 
-- Windows 安装版会打开安装向导。免安装版会替换当前文件夹中的 `QueryDesk.exe` 并重启。
+- Windows 安装版会打开安装向导。完成页默认勾选「创建桌面快捷方式」，可取消。免安装版会替换当前文件夹中的 `QueryDesk.exe` 并重启。
 - Mac 请从可写的「应用程序」目录启动 `QueryDesk.app`。程序会核对应用标识、架构、版本及签名，再替换应用并重新启动。
 - 「启动时检查更新」默认关闭。开启后只会提示新版，下载和安装均需手动确认。详见[更新与排查](docs/guide.zh-CN.md#检查更新)。
 

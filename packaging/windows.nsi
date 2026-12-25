@@ -22,12 +22,38 @@ VIAddVersionKey "LegalCopyright" "Copyright 2026 yidashi"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\QueryDesk.exe"
+; Use the finish page's second, initially checked action for the shortcut.
+!define MUI_FINISHPAGE_SHOWREADME
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(DesktopShortcutText)"
+!define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreateDesktopShortcut
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_UNPAGE_FINISH
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
+
+LangString DesktopShortcutText ${LANG_SIMPCHINESE} "创建桌面快捷方式"
+LangString DesktopShortcutText ${LANG_ENGLISH} "Create a desktop shortcut"
+LangString DesktopShortcutError ${LANG_SIMPCHINESE} "无法创建桌面快捷方式。你仍可从开始菜单打开 QueryDesk。"
+LangString DesktopShortcutError ${LANG_ENGLISH} "Could not create the desktop shortcut. You can still open QueryDesk from the Start menu."
+
+Function CreateDesktopShortcut
+  ; Do not overwrite or take ownership of an existing user shortcut.
+  IfFileExists "$DESKTOP\QueryDesk.lnk" done
+  SetOutPath "$INSTDIR"
+  ClearErrors
+  CreateShortcut "$DESKTOP\QueryDesk.lnk" "$INSTDIR\QueryDesk.exe"
+  ${If} ${Errors}
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(DesktopShortcutError)"
+    Return
+  ${EndIf}
+  GetFileTime "$DESKTOP\QueryDesk.lnk" $0 $1
+  ${IfNot} ${Errors}
+    WriteRegStr HKCU "${ARP}" "DesktopShortcutTime" "$0:$1"
+  ${EndIf}
+  done:
+FunctionEnd
 
 Function .onInit
   ${IfNot} ${RunningX64}
@@ -74,6 +100,17 @@ Section "Uninstall"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   Delete "$SMPROGRAMS\QueryDesk.lnk"
   Delete "$SMPROGRAMS\QueryDesk (软件渲染).lnk"
+  ; Keep shortcuts that predate setup or were edited/replaced afterwards.
+  ReadRegStr $2 HKCU "${ARP}" "DesktopShortcutTime"
+  ${If} $2 != ""
+  ${AndIf} ${FileExists} "$DESKTOP\QueryDesk.lnk"
+    ClearErrors
+    GetFileTime "$DESKTOP\QueryDesk.lnk" $0 $1
+    ${IfNot} ${Errors}
+    ${AndIf} "$0:$1" == $2
+      Delete "$DESKTOP\QueryDesk.lnk"
+    ${EndIf}
+  ${EndIf}
   DeleteRegKey HKCU "${ARP}"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

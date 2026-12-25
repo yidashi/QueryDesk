@@ -205,7 +205,7 @@ async fn ms_structure(
          CAST(CASE WHEN c.is_sparse=1 OR c.is_filestream=1 OR c.is_column_set=1 OR c.is_rowguidcol=1
              OR c.user_type_id<>c.system_type_id OR c.generated_always_type<>0 OR c.is_masked=1
              OR c.encryption_type IS NOT NULL OR c.is_hidden=1 OR (c.default_object_id<>0 AND dc.name IS NULL) THEN 1 ELSE 0 END AS bit), dc.definition, dc.name, c.is_identity,
-         TRY_CONVERT(nvarchar(4000),ep.value)
+         TRY_CAST(ep.value AS nvarchar(4000))
          FROM sys.columns c JOIN sys.tables o ON o.object_id=c.object_id
          JOIN sys.schemas s ON s.schema_id=o.schema_id
          LEFT JOIN sys.extended_properties ep ON ep.class=1 AND ep.major_id=c.object_id

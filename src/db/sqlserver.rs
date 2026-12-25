@@ -46,7 +46,7 @@ pub(super) async fn run(p: Profile, job: Query) -> Result<Reply> {
         Query::Tables => {
             let rows = conn
                 .simple_query(
-                    "SELECT s.name,o.name,o.type,TRY_CONVERT(nvarchar(4000),ep.value)
+                    "SELECT s.name,o.name,o.type,TRY_CAST(ep.value AS nvarchar(4000))
                  FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id
                  LEFT JOIN sys.extended_properties ep ON ep.class=1 AND ep.major_id=o.object_id
                     AND ep.minor_id=0 AND ep.name=N'MS_Description'
@@ -174,7 +174,7 @@ async fn columns(conn: &mut Connection, t: &Table) -> Result<Vec<Column>> {
             THEN 1 ELSE 0 END AS bit),
          CAST(CASE WHEN o.type='U' THEN 1 ELSE 0 END AS bit),
          CAST(CASE WHEN c.is_computed=1 OR c.is_identity=1 OR c.system_type_id=189 THEN 1 ELSE 0 END AS bit),
-         TRY_CONVERT(nvarchar(4000),ep.value)
+         TRY_CAST(ep.value AS nvarchar(4000))
          FROM sys.columns c JOIN sys.objects o ON o.object_id=c.object_id
          JOIN sys.schemas s ON s.schema_id=o.schema_id
          LEFT JOIN sys.extended_properties ep ON ep.class=1 AND ep.major_id=c.object_id

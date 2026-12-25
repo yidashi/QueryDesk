@@ -45,7 +45,15 @@ async fn live_round_trip() -> Result<()> {
     let name = format!("qd_test_{}", std::process::id());
     let text = if sqlserver { "nvarchar" } else { "varchar" };
     call(Job::Sql(format!("CREATE TABLE {name}(a int NOT NULL, b int NOT NULL, title {text}(128) NULL, PRIMARY KEY(a,b))"))).await?;
-    if !sqlserver {
+    if sqlserver {
+        // Also run against qd_test at compatibility level 100. Error 195 used
+        // to prevent even listing tables when reading MS_Description.
+        call(Job::Sql(format!(
+            "DECLARE @s sysname = OBJECT_SCHEMA_NAME(OBJECT_ID(N'{name}'));
+             EXEC sys.sp_addextendedproperty N'MS_Description',N'客户订单',N'SCHEMA',@s,N'TABLE',N'{name}';
+             EXEC sys.sp_addextendedproperty N'MS_Description',N'订单标题',N'SCHEMA',@s,N'TABLE',N'{name}',N'COLUMN',N'title';"
+        ))).await?;
+    } else {
         call(Job::Sql(format!("ALTER TABLE {name} COMMENT = '客户订单'"))).await?;
     }
     let Reply::Tables(tables) = call(Job::Tables).await? else {
@@ -56,15 +64,22 @@ async fn live_round_trip() -> Result<()> {
         .iter()
         .position(|t| t.name == name)
         .unwrap();
-    if !sqlserver {
-        assert_eq!(tables.comment(index), "客户订单");
-    }
+    assert_eq!(tables.comment(index), "客户订单");
     let table = tables.as_slice()[index].clone();
     let Reply::Columns(cols) = call(Job::Columns(table.clone())).await? else {
         panic!()
     };
     assert_eq!(cols.iter().filter(|c| c.pk).count(), 2);
     assert!(cols[2].editable);
+    if sqlserver {
+        assert_eq!(cols[0].comment, None);
+        assert_eq!(cols[2].comment.as_deref(), Some("订单标题"));
+        let Reply::Structure(defs, _) = call(Job::Structure(table.clone())).await? else {
+            panic!()
+        };
+        assert_eq!(defs[0].column.comment, None);
+        assert_eq!(defs[2].column.comment.as_deref(), Some("订单标题"));
+    }
     for batch in 0..3 {
         let rows = (0..500)
             .map(|i| format!("({batch},{i},NULL)"))

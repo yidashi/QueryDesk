@@ -355,3 +355,196 @@ fn rapid_clicks_across_cells_do_not_open_dialog_and_double_click_still_works() {
     ));
     assert_eq!(s.worker.pending, 0);
 }
+
+fn wide_sheet() -> Sheet {
+    let mut s = Sheet::new();
+    s.ctx.set_pixels_per_point(1.75);
+    s.ctx.style_mut(|style| style.animation_time = 0.001);
+    let grid = std::sync::Arc::make_mut(s.tab.grid.as_mut().unwrap());
+    grid.headers = (0..20).map(|j| format!("field_{j}")).collect();
+    grid.rows = (0..200)
+        .map(|i| {
+            (0..20)
+                .map(|j| Cell {
+                    value: Some(format!("row{i}_{j}")),
+                    truncated: false,
+                })
+                .collect()
+        })
+        .collect();
+    s.tab.filter = None;
+    s.tab.filter_rows();
+    for _ in 0..4 {
+        s.wide_frame(vec![]);
+    }
+    s
+}
+
+impl Sheet {
+    fn wide_frame(&mut self, events: Vec<Event>) -> FullOutput {
+        self.ctx.run(
+            RawInput {
+                events,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1546., 940.))),
+                ..Default::default()
+            },
+            |ctx| {
+                CentralPanel::default()
+                    .show(ctx, |ui| self.tab.sheet(ui, &mut self.worker, true, false));
+            },
+        )
+    }
+}
+
+#[test]
+fn wide_sheet_batches_visible_cells() {
+    let mut s = wide_sheet();
+    let out = s.wide_frame(vec![]);
+    let labels = out
+        .shapes
+        .iter()
+        .filter(
+            |shape| matches!(&shape.shape, Shape::Text(t) if t.galley.text().starts_with("row")),
+        )
+        .count();
+    assert!(labels > 300, "visible cells: {labels}");
+    let meshes = s.ctx.tessellate(out.shapes, out.pixels_per_point);
+    assert!(
+        meshes.len() < 32,
+        "{} meshes for {labels} visible cells",
+        meshes.len()
+    );
+}
+
+fn label_pos(out: &FullOutput, label: &str) -> Pos2 {
+    out.shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            Shape::Text(t) if t.galley.text() == label => Some(t.pos),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("missing label {label}"))
+}
+
+fn button(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+#[test]
+fn horizontal_thumb_moves_header_and_cells_in_the_same_frame() {
+    let mut s = wide_sheet();
+    s.tab.table = Some(Table {
+        schema: "shop".into(),
+        name: "products".into(),
+        view: false,
+    });
+    s.wide_frame(vec![]);
+    let out = s.wide_frame(vec![]);
+    let track = out
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            Shape::Rect(r)
+                if r.rect.width() > 1400. && r.rect.height() < 16. && r.rect.bottom() > 860. =>
+            {
+                Some(r.rect)
+            }
+            _ => None,
+        })
+        .expect("horizontal scrollbar");
+    let start = track.left_center() + vec2(100., 0.);
+    let x = |out: &FullOutput, label: &str| label_pos(out, label).x;
+    s.wide_frame(vec![Event::PointerMoved(start)]);
+    let before = s.wide_frame(vec![button(start, true)]);
+    let mut to = start;
+    for dx in [20., 60., 30.] {
+        to = start + vec2(dx, 0.);
+        let moved = s.wide_frame(vec![Event::PointerMoved(to)]);
+        let expected = dx * (NUM + 20. * CW) / track.width();
+        for label in ["field_2", "row0_2"] {
+            let delta = x(&before, label) - x(&moved, label);
+            assert!(
+                (delta - expected).abs() < 1.,
+                "{label}: expected {expected}, got {delta}"
+            );
+        }
+        assert_eq!(x(&before, "1"), x(&moved, "1"));
+    }
+    s.wide_frame(vec![button(to, false)]);
+    assert_eq!(s.tab.selected, None);
+    assert_eq!(s.worker.pending, 0);
+}
+
+#[test]
+fn vertical_drag_and_wheel_move_cells_and_row_numbers_together() {
+    let mut s = wide_sheet();
+    let out = s.wide_frame(vec![]);
+    let track = out
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            Shape::Rect(r)
+                if r.rect.height() > 800. && r.rect.width() < 16. && r.rect.right() > 1510. =>
+            {
+                Some(r.rect)
+            }
+            _ => None,
+        })
+        .expect("vertical scrollbar");
+    let start = track.center_top() + vec2(0., 50.);
+    let y = |out: &FullOutput, label: &str| label_pos(out, label).y;
+    s.wide_frame(vec![Event::PointerMoved(start)]);
+    let before = s.wide_frame(vec![button(start, true)]);
+    let to = start + vec2(0., 25.);
+    let moved = s.wide_frame(vec![Event::PointerMoved(to)]);
+    let expected = 25. * 201. * RH / track.height();
+    for label in ["row15_2", "16"] {
+        let delta = y(&before, label) - y(&moved, label);
+        assert!(
+            (delta - expected).abs() < 1.,
+            "{label}: expected {expected}, got {delta}"
+        );
+    }
+    assert_eq!(y(&before, "field_2"), y(&moved, "field_2"));
+    s.wide_frame(vec![button(to, false)]);
+    let wheel = s.wide_frame(vec![
+        Event::PointerMoved(pos2(300., 300.)),
+        Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: vec2(0., -36.),
+            modifiers: Modifiers::NONE,
+        },
+    ]);
+    assert!(y(&wheel, "row15_2") < y(&moved, "row15_2"));
+    assert_eq!(y(&wheel, "row15_2"), y(&wheel, "16"));
+    assert_eq!(y(&wheel, "field_2"), y(&moved, "field_2"));
+    assert_eq!(s.tab.selected, None);
+    assert_eq!(s.worker.pending, 0);
+}
+
+#[test]
+fn long_value_stays_inside_its_column_but_copies_in_full() {
+    let mut s = Sheet::new();
+    let full = "keep ".to_owned() + &"very long ".repeat(80);
+    let g = std::sync::Arc::make_mut(s.tab.grid.as_mut().unwrap());
+    g.rows[0][1].value = Some(full.clone());
+    s.tab.view.widths.insert((0, 1), 74.);
+    s.tab.filter_rows();
+    let frame = s.wide_frame(vec![]);
+    let text = frame
+        .shapes
+        .iter()
+        .find_map(|item| match &item.shape {
+            Shape::Text(t) if t.galley.text().starts_with("keep very") => Some(t),
+            _ => None,
+        })
+        .unwrap();
+    assert!(text.galley.elided && text.galley.size().x <= 74. - 14.);
+    s.tab.pick((0, 1), false);
+    assert_eq!(s.copy(), full);
+}

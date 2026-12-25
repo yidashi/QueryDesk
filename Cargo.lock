@@ -3288,7 +3288,7 @@ checksum = "ea015e6c901a4b227b5ac92585b059d1720fe90df351638af4557da4823a5aca"
 
 [[package]]
 name = "querydesk"
-version = "0.20.0"
+version = "0.20.2"
 dependencies = [
  "anyhow",
  "bytes",

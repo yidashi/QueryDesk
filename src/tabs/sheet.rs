@@ -160,13 +160,6 @@ impl Tab {
         let mut sort = None;
         let mut delete = None;
         let mut match_value = None;
-        let mut area = ScrollArea::both()
-            .id_salt("sheet")
-            .auto_shrink([false, false])
-            .drag_to_scroll(false);
-        if std::mem::take(&mut self.reset_scroll) {
-            area = area.scroll_offset(Vec2::ZERO);
-        }
         let mut edges = Vec::with_capacity(count + 1);
         edges.push(NUM);
         for j in 0..count {
@@ -180,11 +173,18 @@ impl Tab {
         }
         let shift = ui.input(|i| i.modifiers.shift);
         let mut reveal = None;
-        let output = area.show_viewport(ui, |ui, v| {
-            let origin = ui.min_rect().min;
-            ui.set_min_size(vec2(edges[count], RH * (self.matches.len() + 1) as f32));
-            let top = origin.y + v.top();
-            let left = origin.x + v.left();
+        let size = vec2(edges[count], RH * (self.matches.len() + 1) as f32);
+        // ScrollArea handles the thumb and wheel after its content closure.
+        // Measure first, then paint once with the updated offset for this frame.
+        let output = self.scroll_sheet(ui, size);
+        {
+            let viewport = output.inner_rect;
+            let ui = &mut ui.new_child(UiBuilder::new().id_salt("cells").max_rect(viewport));
+            ui.shrink_clip_rect(viewport);
+            let v = Rect::from_min_size(output.state.offset.to_pos2(), viewport.size());
+            let origin = viewport.min - output.state.offset;
+            let top = viewport.top();
+            let left = viewport.left();
             let start = edges
                 .partition_point(|x| *x <= v.left() + NUM)
                 .saturating_sub(1);
@@ -224,25 +224,15 @@ impl Tab {
                     self.pick((self.matches[n], j), true);
                 }
                 block = self.block();
-                if ui.input(|i| i.pointer.primary_down()) {
-                    let delta = vec2(
-                        if entire {
-                            0.
-                        } else {
-                            (clip.left() - p.x).max(0.) - (p.x - clip.right()).max(0.)
-                        },
-                        (clip.top() - p.y).max(0.) - (p.y - clip.bottom()).max(0.),
-                    );
-                    if delta != Vec2::ZERO {
-                        ui.scroll_with_delta(delta.clamp(Vec2::splat(-28.), Vec2::splat(28.)));
-                        ui.ctx().request_repaint();
-                    }
-                }
             }
             if !ui.input(|i| i.pointer.primary_down()) {
                 self.view.drag_rows = None;
             }
-            for n in rows {
+            // Keep row numbers, cells and headers in separate contiguous batches.
+            let numbers = ui.painter().with_clip_rect(gutter);
+            let cells = ui.painter().with_clip_rect(clip);
+            let headings = ui.painter().with_clip_rect(heads);
+            for n in rows.clone() {
                 let i = self.matches[n];
                 let y = origin.y + (n + 1) as f32 * RH;
                 let index = number(y);
@@ -268,12 +258,16 @@ impl Tab {
                 }
                 let row_selected = block.is_some_and(|b| (b.top..=b.bottom).contains(&n));
                 draw(
-                    &ui.painter().with_clip_rect(gutter),
+                    &numbers,
                     index,
-                    &(self.page * PAGE_SIZE + i + 1).to_string(),
+                    (self.page * PAGE_SIZE + i + 1).to_string(),
                     if row_selected { tint } else { header },
                     if row_selected { BLUE } else { MUTED },
                 );
+            }
+            for n in rows {
+                let i = self.matches[n];
+                let y = origin.y + (n + 1) as f32 * RH;
                 for j in cols.clone() {
                     let cell = &g.rows[i][j];
                     let value = cell.value.as_deref().unwrap_or("NULL");
@@ -381,14 +375,9 @@ impl Tab {
                     if cell.truncated {
                         text = format!("[截断] {text}");
                     }
-                    draw(&ui.painter().with_clip_rect(clip), rect, &text, bg, fg);
+                    draw(&cells, rect, text, bg, fg);
                     if active {
-                        ui.painter().with_clip_rect(clip).rect_stroke(
-                            rect,
-                            0.,
-                            Stroke::new(1., BLUE),
-                            StrokeKind::Inside,
-                        );
+                        cells.rect_stroke(rect, 0., Stroke::new(1., BLUE), StrokeKind::Inside);
                     }
                 }
             }
@@ -397,12 +386,7 @@ impl Tab {
                     origin + vec2(edges[b.left], (b.top + 1) as f32 * RH),
                     origin + vec2(edges[b.right + 1], (b.bottom + 2) as f32 * RH),
                 );
-                ui.painter().with_clip_rect(clip).rect_stroke(
-                    r,
-                    0.,
-                    Stroke::new(1.4, BLUE),
-                    StrokeKind::Inside,
-                );
+                cells.rect_stroke(r, 0., Stroke::new(1.4, BLUE), StrokeKind::Inside);
             }
             for j in cols {
                 let pk = self.columns.get(j).is_some_and(|c| c.pk);
@@ -421,9 +405,9 @@ impl Tab {
                 let caption = format!("{arrow}{}{name}", if pk { "PK  " } else { "" });
                 let highlighted = block.is_some_and(|b| (b.left..=b.right).contains(&j));
                 draw(
-                    &ui.painter().with_clip_rect(heads),
+                    &headings,
                     rect,
-                    &caption,
+                    caption,
                     if highlighted { tint } else { header },
                     if pk || highlighted {
                         BLUE
@@ -474,7 +458,7 @@ impl Tab {
                 }
             }
             let corner = number(top);
-            draw(ui.painter(), corner, "#", header, MUTED);
+            draw(ui.painter(), corner, "#".into(), header, MUTED);
             let all = ui
                 .interact(corner, ui.id().with("select-all"), Sense::click())
                 .on_hover_text("选择当前页所有可见数据    Ctrl+A");
@@ -492,7 +476,7 @@ impl Tab {
                 offset.x = (v.left().max(edges[j + 1] - v.width())).min(edges[j] - NUM);
                 reveal = Some(offset.max(Vec2::ZERO));
             }
-        });
+        }
         if let Some(offset) = reveal {
             let mut state = output.state;
             state.offset = offset;
@@ -536,6 +520,48 @@ impl Tab {
             self.open_cell(i, j);
         }
     }
+
+    fn scroll_sheet(&mut self, ui: &mut Ui, size: Vec2) -> scroll_area::ScrollAreaOutput<()> {
+        let mut area = ScrollArea::both()
+            .id_salt("sheet")
+            .auto_shrink([false, false])
+            .drag_to_scroll(false);
+        if std::mem::take(&mut self.reset_scroll) {
+            area = area.scroll_offset(Vec2::ZERO);
+        }
+        ui.scope(|ui| {
+            // Give the bars their own hit area outside the cells.
+            ui.spacing_mut().scroll = style::ScrollStyle {
+                bar_width: 10.,
+                bar_inner_margin: 2.,
+                ..style::ScrollStyle::solid()
+            };
+            area.show_viewport(ui, |ui, v| {
+                ui.set_min_size(size);
+                if let Some(entire) = self.view.drag_rows
+                    && ui.input(|i| i.pointer.primary_down())
+                    && let Some(p) = ui.input(|i| i.pointer.interact_pos())
+                {
+                    let mut clip = v.translate(ui.min_rect().min.to_vec2());
+                    clip.min += vec2(NUM, RH);
+                    let delta = vec2(
+                        if entire {
+                            0.
+                        } else {
+                            (clip.left() - p.x).max(0.) - (p.x - clip.right()).max(0.)
+                        },
+                        (clip.top() - p.y).max(0.) - (p.y - clip.bottom()).max(0.),
+                    );
+                    if delta != Vec2::ZERO {
+                        ui.scroll_with_delta(delta.clamp(Vec2::splat(-28.), Vec2::splat(28.)));
+                        ui.ctx().request_repaint();
+                    }
+                }
+            })
+        })
+        .inner
+    }
+
     fn open_cell(&mut self, i: usize, j: usize) {
         if let Some(g) = &self.grid {
             let cell = &g.rows[i][j];
@@ -570,7 +596,7 @@ fn fit_width(ui: &Ui, g: &crate::model::Grid, visible: &[usize], col: usize) -> 
     }
     width.clamp(74., 640.)
 }
-fn draw(p: &Painter, r: Rect, s: &str, bg: Color32, fg: Color32) {
+fn draw(p: &Painter, r: Rect, s: String, bg: Color32, fg: Color32) {
     p.rect_filled(r, 0., bg);
     p.rect_stroke(
         r,
@@ -578,13 +604,16 @@ fn draw(p: &Painter, r: Rect, s: &str, bg: Color32, fg: Color32) {
         Stroke::new(0.5, Color32::from_rgb(217, 225, 233)),
         StrokeKind::Inside,
     );
-    p.with_clip_rect(r.shrink2(vec2(6., 0.))).text(
-        r.left_center() + vec2(7., 0.),
-        Align2::LEFT_CENTER,
-        s,
-        FontId::proportional(14.),
-        fg,
-    );
+    // A per-cell scissor breaks batching and allocates two D3D buffers per mesh.
+    // Lay out a single line within the padding, sharing the viewport clip.
+    let width = (r.width() - 14.).max(0.);
+    let mut job = text::LayoutJob::simple(s, FontId::proportional(14.), fg, width);
+    job.wrap = text::TextWrapping::truncate_at_width(width);
+    let galley = p.layout_job(job);
+    let pos = Align2::LEFT_CENTER
+        .anchor_size(r.left_center() + vec2(7., 0.), galley.size())
+        .min;
+    p.galley(pos, galley, fg);
 }
 
 #[cfg(test)]
