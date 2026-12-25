@@ -2,15 +2,36 @@
 
 [简体中文](README.md) · **English** · [User guide in Chinese](docs/guide.zh-CN.md)
 
-QueryDesk is a desktop client for MySQL and SQL Server built with Rust and egui. Browse tables, run SQL, edit schemas, and copy selected tables between databases in one window.
+QueryDesk is a desktop client for MySQL, SQL Server, PostgreSQL, SQLite, and MariaDB built with Rust and egui. Browse tables, run SQL, edit schemas, and copy selected tables between databases in one window.
 
-**0.16.0** · Windows x64 first · Simplified Chinese interface · [Apache-2.0](LICENSE)
+**0.17.0** · Windows x64 / macOS · Simplified Chinese interface · [Apache-2.0](LICENSE)
+
+## Download
+
+| Platform | Installer | How to start |
+| --- | --- | --- |
+| Windows x64 | [Setup](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-Windows-x64-Setup.exe) · [Portable ZIP](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-Windows-x64-Portable.zip) | Run the installer or extract the ZIP and start `QueryDesk.exe`. |
+| Mac with Apple silicon | [ARM64 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-macOS-arm64.dmg) | Open the disk image and drag QueryDesk to Applications. |
+| Mac with Intel processor | [Intel DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-macOS-x86_64.dmg) | Open the disk image and drag QueryDesk to Applications. |
+
+[All releases and SHA-256 checksums](https://github.com/yidashi/QueryDesk/releases) · Windows builds are unsigned. Mac apps are ad hoc signed and have not been notarized by Apple. Persistent password storage is available only on Windows.
 
 ![The object list shows table comments. The details pane shows column names, types, and comments.](docs/images/objects.png)
 
+## Choose a database
+
+| Database | Connection |
+| --- | --- |
+| MySQL / MariaDB | Select the matching engine. Both default to TCP port 3306. |
+| SQL Server | Use SQL authentication and the instance TCP port, usually 1433. |
+| PostgreSQL 12+ | Port 5432. The initial database defaults to `postgres`. Tables are grouped by database and identified by schema and name. |
+| SQLite | Open an existing local database by absolute path. Windows also has a file picker. No server or password is required. |
+
+All five engines support browsing, queries, filtering, sorting, CSV exports, and edits on eligible tables. Visual table design and cross-connection copy currently support MySQL and SQL Server. Use SQL for schema changes on the other engines.
+
 ## Explore your first table
 
-1. Click **新建连接** (New connection). Choose the database engine and enter the host, port, username, and password. If you use a jump host, configure **SSH 隧道** (SSH tunnel) and verify its host fingerprint.
+1. Click **新建连接** (New connection). Choose the database engine. For a server connection, enter the host, port, username, and password. If you use a jump host, configure **SSH 隧道** (SSH tunnel) and verify its host fingerprint.
 2. Test the connection, connect, and double-click a database in the sidebar. Search by table name in **对象** (Objects). Click a table to see its columns, types, and comments.
 3. Double-click a table to browse its rows. Press `Ctrl+Q` to open a query with a `SELECT` statement for that table. Select some SQL and press `Ctrl+R` to run it. With no selection, the entire script runs.
 4. Click the pinned **对象** tab to return to the list. Your table filter, open tables, and queries stay in place.
@@ -61,9 +82,11 @@ cargo build --release --locked --target x86_64-pc-windows-gnu
 
 The Windows binary is at `target/x86_64-pc-windows-gnu/release/querydesk.exe`.
 
+On macOS, install Xcode Command Line Tools and Rust, then run `cargo run --release --locked` in the repository. To build a DMG, set `MACOSX_DEPLOYMENT_TARGET=12.0` in the environment, run `cargo build --release --locked`, then `bash packaging/macos.sh`.
+
 ## Before you run a query
 
-- MySQL has been tested against disposable instances. SQL Server still needs testing against a real instance. Start with a test database or a read-only account.
+- MySQL, PostgreSQL, and MariaDB have been tested against disposable instances. SQLite has been tested with temporary files. SQL Server still needs testing against a real instance. Start with a test database or a read-only account.
 - Tables load 200 rows per page. Query previews show up to 1,000 rows per result set and share about 8 MiB across all result sets in a single run. Long values may be truncated.
 - Each run uses a separate connection. Temporary tables, session variables, and uncommitted transactions do not carry over. SQL runs directly, so check the target database and selected text first.
 

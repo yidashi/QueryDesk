@@ -2,15 +2,36 @@
 
 **简体中文** · [English](README.en.md) · [使用手册](docs/guide.zh-CN.md)
 
-QueryDesk 是用 Rust 和 egui 开发的 MySQL 与 SQL Server 桌面客户端。你可以在一个窗口里查表、写 SQL、修改表结构，也可以把选中的表复制到另一个数据库。
+QueryDesk 是用 Rust 和 egui 开发的桌面数据库客户端，支持 MySQL、SQL Server、PostgreSQL、SQLite 和 MariaDB。你可以在一个窗口里查表、写 SQL、修改表结构，也可以把选中的表复制到另一个数据库。
 
-**0.16.0** · Windows x64 优先 · 简体中文界面 · [Apache-2.0](LICENSE)
+**0.17.0** · Windows x64 / macOS · 简体中文界面 · [Apache-2.0](LICENSE)
+
+## 下载安装
+
+| 平台 | 下载 | 如何启动 |
+| --- | --- | --- |
+| Windows x64 | [安装版](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-Windows-x64-Setup.exe) · [免安装 ZIP](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-Windows-x64-Portable.zip) | 运行安装程序，或解压后双击 `QueryDesk.exe`。 |
+| Mac · Apple 芯片（M 系列） | [ARM64 版 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-macOS-arm64.dmg) | 打开磁盘映像，将 QueryDesk 拖入「应用程序」。 |
+| Mac · Intel 芯片 | [Intel 版 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.17.0/QueryDesk-0.17.0-macOS-x86_64.dmg) | 打开磁盘映像，将 QueryDesk 拖入「应用程序」。 |
+
+[全部版本和 SHA-256 校验值](https://github.com/yidashi/QueryDesk/releases) · Windows 程序未做发布者签名。Mac 应用使用临时签名，未经 Apple 公证。记住密码仅支持 Windows。
 
 ![在对象列表中查看表注释，右侧显示选中表的字段、类型和注释](docs/images/objects.png)
 
+## 选择数据库
+
+| 数据库 | 连接方式 |
+| --- | --- |
+| MySQL / MariaDB | 选择对应的数据库类型，默认端口均为 3306。 |
+| SQL Server | 使用数据库账号和实例的 TCP 端口，默认 1433。 |
+| PostgreSQL 12+ | 默认端口 5432，初始数据库留空时使用 `postgres`，表名包含所属架构。 |
+| SQLite | 填写已有本地数据库文件的绝对路径，Windows 也可点击「浏览」选取文件，无需服务器和密码。 |
+
+五种数据库都支持浏览、查询、筛选、排序、CSV 导出和符合条件的表格编辑。可视化表设计和跨连接复制目前支持 MySQL 和 SQL Server，其他数据库可通过 SQL 修改表结构。
+
 ## 从一张表开始
 
-1. 点击「新建连接」，选择数据库类型，填写主机、端口、用户名和密码。需要经过跳板机时，在「SSH 隧道」中配置并核对主机指纹。
+1. 点击「新建连接」，选择数据库类型。连接服务器时填写主机、端口、用户名和密码。需要经过跳板机时，在「SSH 隧道」中配置并核对主机指纹。
 2. 测试连接后，双击左侧的数据库。在「对象」标签中按表名搜索，单击表名即可在右侧查看字段、类型和注释。
 3. 双击表名打开数据。按 `Ctrl+Q` 会新建查询并带入当前表的 `SELECT` 语句。选中一段 SQL，按 `Ctrl+R` 运行选区。没有选区时会执行全部文本。
 4. 点击最左侧的「对象」回到表列表。筛选条件、已打开的表和查询都会保留。
@@ -54,9 +75,11 @@ cargo build --release --locked
 
 也可以在 WSL 中交叉编译 Windows 版本，参见[构建和测试说明](docs/guide.zh-CN.md#从源码构建)。
 
+在 macOS 上安装 Xcode 命令行工具和 Rust 后，在仓库目录执行 `cargo run --release --locked`。如需生成 DMG，请先设置环境变量 `MACOSX_DEPLOYMENT_TARGET=12.0`，再依次执行 `cargo build --release --locked` 和 `bash packaging/macos.sh`。
+
 ## 使用前请留意
 
-- MySQL 已在临时实例上验证。SQL Server 尚未完成实库验证，建议先用测试库或只读账号试用。
+- MySQL、PostgreSQL 和 MariaDB 已在临时实例上验证，SQLite 已通过临时文件测试。SQL Server 尚未完成实库验证，建议先用测试库或只读账号试用。
 - 表数据每页 200 行。每个查询结果集最多预览 1,000 行，一次执行的结果集共享约 8 MiB 预览空间。较长的值可能被截断。
 - 每次执行 SQL 都会使用独立连接。临时表、会话变量和未提交事务不会延续到下一次执行。手写 SQL 会直接运行，请先确认目标数据库和选区。
 
