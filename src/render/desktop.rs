@@ -159,6 +159,9 @@ impl Desktop {
         if !self.presented || recovering {
             record(&format!("frame presented {:?}", graphics.driver));
         }
+        if !self.presented {
+            crate::update::cleanup_after_update();
+        }
         self.presented = true;
         self.retry_at = None;
         Ok(())

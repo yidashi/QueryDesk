@@ -57,19 +57,70 @@ impl Prepared {
                 let _ = dir.keep();
                 Ok(())
             }
-            Self::Portable { dir, current } => replace(dir, &current, |path| {
-                let mut cmd = Command::new(path);
-                if std::env::args_os().any(|s| s == "--software") {
-                    cmd.arg("--software");
-                }
-                cmd.spawn().context("无法启动新版 QueryDesk")?;
-                Ok(())
-            }),
+            Self::Portable { dir, current } => {
+                let stash = dir
+                    .path()
+                    .file_name()
+                    .context("找不到更新暂存目录")?
+                    .to_owned();
+                replace(dir, &current, |path| {
+                    let mut cmd = Command::new(path);
+                    cmd.env(STASH, &stash);
+                    if std::env::args_os().any(|s| s == "--software") {
+                        cmd.arg("--software");
+                    }
+                    cmd.spawn().context("无法启动新版 QueryDesk")?;
+                    Ok(())
+                })
+            }
         }
     }
 }
+const STASH: &str = "QUERYDESK_UPDATE_STASH";
+const OLD: &str = "QueryDesk.previous.exe";
+
+// Windows keeps the mapped executable locked until the old process exits.
+// Only the replacement's first successful frame triggers this cleanup.
+pub(crate) fn cleanup_after_update() {
+    let Ok(name) = std::env::var(STASH) else {
+        return;
+    };
+    if !name
+        .strip_prefix(".querydesk-")
+        .is_some_and(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+    {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(parent) = exe.parent() else { return };
+    let stash = parent.join(name);
+    std::thread::spawn(move || {
+        use std::os::windows::fs::MetadataExt;
+        for _ in 0..40 {
+            let Ok(meta) = fs::symlink_metadata(&stash) else {
+                return;
+            };
+            // Never traverse reparse points (including directory junctions).
+            if !meta.is_dir() || meta.file_attributes() & 0x400 != 0 {
+                return;
+            }
+            match fs::remove_file(stash.join(OLD)) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(_) => {
+                    std::thread::sleep(Duration::from_millis(250));
+                    continue;
+                }
+            }
+            let _ = fs::remove_dir(stash);
+            break;
+        }
+    });
+}
 fn replace(dir: TempDir, current: &Path, launch: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
-    let backup = dir.path().join("previous.exe");
+    let backup = dir.path().join(OLD);
     fs::rename(current, &backup).context("无法移动旧版，请检查目录权限或其他运行中的窗口")?;
     let new = dir.path().join("QueryDesk.exe");
     let result = fs::rename(&new, current)

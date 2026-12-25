@@ -16,6 +16,9 @@ mod platform;
 #[path = "update/macos.rs"]
 mod platform;
 
+#[cfg(windows)]
+pub(crate) use platform::cleanup_after_update;
+
 const API: &str = "https://api.github.com/repos/yidashi/QueryDesk/releases/latest";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const LIMIT: u64 = 256 * 1024 * 1024;
