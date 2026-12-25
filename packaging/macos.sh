@@ -3,6 +3,11 @@
 set -euo pipefail
 version=$(awk -F'"' '/^version = /{print $2;exit}' Cargo.toml)
 arch=$(uname -m)
+build=target/release
+if [[ "${CARGO_BUILD_TARGET:-}" == aarch64-apple-darwin ]]; then
+    arch=arm64
+    build=target/aarch64-apple-darwin/release
+fi
 app=dist/QueryDesk.app
 image="dist/QueryDesk-$version-macOS-$arch.dmg"
 mkdir -p dist
@@ -11,7 +16,7 @@ trap 'rm -rf "$stage"' EXIT
 test ! -e "$app"
 mkdir -p "$stage/QueryDesk.app/Contents/"{MacOS,Resources}
 contents="$stage/QueryDesk.app/Contents"
-install -m 755 target/release/querydesk "$contents/MacOS/querydesk"
+install -m 755 "$build/querydesk" "$contents/MacOS/querydesk"
 lipo "$contents/MacOS/querydesk" -verify_arch "$arch"
 cp LICENSE NOTICE "$contents/Resources/"
 cat >"$contents/Info.plist" <<PLIST
@@ -31,13 +36,13 @@ cat >"$contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$contents/Info.plist"
 # Encode the native 64px application icon as an ic12 (32pt @2x) resource.
-python3 - "$contents/Resources/QueryDesk.icns" <<'PY'
+python3 - "$contents/Resources/QueryDesk.icns" "$build" <<'PY'
 import pathlib, struct, sys, zlib
 def u32(i):
     return struct.pack(">I", i)
 def chunk(kind, data):
     return u32(len(data)) + kind + data + u32(zlib.crc32(kind + data))
-pixels = max(pathlib.Path("target/release/build").glob("querydesk-*/out/logo.rgba"),key=lambda p:p.stat().st_mtime).read_bytes()
+pixels = max(pathlib.Path(sys.argv[2], "build").glob("querydesk-*/out/logo.rgba"),key=lambda p:p.stat().st_mtime).read_bytes()
 assert len(pixels) == 64 * 64 * 4
 rows = b"".join(b"\0" + pixels[i:i+256] for i in range(0, len(pixels), 256))
 png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", u32(64)+u32(64)+bytes([8,6,0,0,0]))
