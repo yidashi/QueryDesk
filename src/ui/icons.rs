@@ -30,6 +30,9 @@ pub(crate) fn draw(p: &Painter, c: Pos2, size: f32, icon: Icon) {
         Database(_) | Connect => {
             let color = match icon {
                 Database(Engine::SqlServer) => rgb(211, 77, 65),
+                Database(Engine::PostgreSql) => rgb(51, 103, 145),
+                Database(Engine::Sqlite) => rgb(105, 108, 183),
+                Database(Engine::MariaDb) => rgb(194, 126, 44),
                 Database(_) => rgb(21, 143, 162),
                 _ => azure,
             };

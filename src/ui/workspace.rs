@@ -6,7 +6,7 @@ const HIGHLIGHT: Color32 = Color32::from_rgb(224, 239, 255);
 
 fn engines(ui: &mut Ui, a: &mut Option<Action>) {
     ui.set_min_width(155.);
-    for e in [Engine::MySql, Engine::SqlServer] {
+    for e in Engine::ALL {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(19.), Sense::hover());
             draw(ui.painter(), r.center(), 17., Icon::Database(e));
@@ -283,7 +283,9 @@ impl App {
                                 .strong(),
                         );
                         info(ui, "数据库", db);
-                        if primary(ui, "复制所选表").clicked() {
+                        if b.p.engine.supports_design_and_copy()
+                            && primary(ui, "复制所选表").clicked()
+                        {
                             *a = Some(Action::CopyTable(Node::Table(
                                 name.clone(),
                                 db.clone(),
@@ -302,7 +304,10 @@ impl App {
                     });
                     ui.add_space(3.);
                     ui.horizontal_wrapped(|ui| {
-                        if !t.view && ui.button("设计表…").clicked() {
+                        if b.p.engine.supports_design_and_copy()
+                            && !t.view
+                            && ui.button("设计表…").clicked()
+                        {
                             *a = Some(Action::Design(Some(t.clone())));
                         }
                         if ui.button("打开数据").clicked() {
@@ -372,8 +377,12 @@ impl App {
                 let p = &b.p;
                 ui.label(RichText::new(&p.name).strong().size(16.));
                 info(ui, "数据库类型", engine(p.engine));
-                info(ui, "主机与端口", &p.address());
-                info(ui, "用户名", &p.user);
+                if p.engine == Engine::Sqlite {
+                    info(ui, "数据库文件", &p.host);
+                } else {
+                    info(ui, "主机与端口", &p.address());
+                    info(ui, "用户名", &p.user);
+                }
                 info(ui, "数据库", &p.database);
                 let group = self.groups.group(&p.name);
                 info(ui, "连接分组", Groups::label(&group));
@@ -436,10 +445,14 @@ impl App {
                 }
             }
             ui.separator();
-            if primary(ui, "＋ 新建表").clicked() {
+            if b.p.engine.supports_design_and_copy() && primary(ui, "＋ 新建表").clicked() {
                 *a = Some(Action::Design(None));
             }
-            if !b.view && b.copied.is_some() && ui.button("粘贴表…").clicked() {
+            if b.p.engine.supports_design_and_copy()
+                && !b.view
+                && b.copied.is_some()
+                && ui.button("粘贴表…").clicked()
+            {
                 *a = Some(Action::PasteTable(Node::Database(
                     b.p.name.clone(),
                     b.p.database.clone(),
@@ -448,6 +461,7 @@ impl App {
             if let Some(Node::Table(name, db, t)) = &b.selected
                 && name == &b.p.name
                 && db == &b.p.database
+                && b.p.engine.supports_design_and_copy()
                 && !t.view
                 && !b.view
             {

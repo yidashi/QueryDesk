@@ -7,6 +7,9 @@ use mysql_async::{Conn, Row, from_row_opt, prelude::Queryable};
 pub(super) async fn run(p: Profile, t: Table, apply: Option<Design>) -> Result<Reply> {
     ensure!(!t.view && !p.database.is_empty(), "请选择数据库中的基表");
     let (defs, indexes) = match p.engine {
+        Engine::MariaDb | Engine::Sqlite | Engine::PostgreSql => {
+            anyhow::bail!("此类型请使用 SQL 修改表结构")
+        }
         Engine::MySql => {
             ensure!(p.database == t.schema, "当前数据库与目标不一致");
             let (mut c, _tunnel) = mysql::connect(p).await?;

@@ -36,6 +36,10 @@ pub(super) struct CopyDialog {
 }
 impl Browser {
     pub fn copy_menu(&self, ui: &mut Ui, node: &Node, action: &mut Option<Action>) {
+        if matches!(node,Node::Table(s,..)|Node::Database(s,..)|Node::Folder(s,..) if self.sessions.get(s).is_some_and(|v|!v.profile.engine.supports_design_and_copy()))
+        {
+            return;
+        }
         let count = match node {
             Node::Table(s, d, _) if self.selection.contains(node) => self.selection.count(s, d),
             _ => 1,
@@ -59,7 +63,11 @@ impl Browser {
         }
     }
     pub fn copy_keys(&self, ctx: &Context) -> Option<Action> {
-        if !self.object_focus || ctx.wants_keyboard_input() || ctx.memory(|m| m.any_popup_open()) {
+        if !self.p.engine.supports_design_and_copy()
+            || !self.object_focus
+            || ctx.wants_keyboard_input()
+            || ctx.memory(|m| m.any_popup_open())
+        {
             return None;
         }
         let node = self.selected.as_ref()?;

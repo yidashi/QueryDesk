@@ -4,7 +4,9 @@ use std::path::PathBuf;
 use tempfile::NamedTempFile;
 
 mod mysql;
+mod postgres;
 mod schema;
+mod sqlite;
 mod sqlserver;
 mod ssh;
 mod transfer;
@@ -41,7 +43,9 @@ pub async fn run(profile: Profile, job: Job) -> Result<Reply> {
         Job::Test => Query::Test,
     };
     match profile.engine {
-        Engine::MySql => mysql::run(profile, job).await,
+        Engine::MySql | Engine::MariaDb => mysql::run(profile, job).await,
+        Engine::PostgreSql => postgres::run(profile, job).await,
+        Engine::Sqlite => sqlite::run(profile, job).await,
         Engine::SqlServer => sqlserver::run(profile, job).await,
     }
 }

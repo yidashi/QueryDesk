@@ -71,8 +71,8 @@ impl Engine {
     // on MySQL, preserving the text protocol for decimals, dates and binary data.
     fn read_param(self, n: usize) -> String {
         match self {
-            Self::MySql => format!("@qd_{n}"),
-            Self::SqlServer => self.parameter(n),
+            Self::MySql | Self::MariaDb => format!("@qd_{n}"),
+            Self::SqlServer | Self::PostgreSql | Self::Sqlite => self.parameter(n),
         }
     }
 }
@@ -121,7 +121,7 @@ impl Browse {
                     "{} 需要整数条件",
                     c.name
                 );
-                if engine == Engine::MySql && c.integer() {
+                if engine.mysql() && c.integer() {
                     param = format!("CAST({param} AS DECIMAL(20,0))");
                 }
                 conditions.push(format!("{name} {op} {param}"));
@@ -154,12 +154,31 @@ impl Browse {
             let offset = page.saturating_mul(PAGE_SIZE);
             let count = PAGE_SIZE + 1;
             sql.push_str(&match engine {
-                Engine::MySql => format!(" LIMIT {count} OFFSET {offset}"),
+                Engine::MySql | Engine::MariaDb | Engine::Sqlite | Engine::PostgreSql => {
+                    format!(" LIMIT {count} OFFSET {offset}")
+                }
                 Engine::SqlServer => format!(" OFFSET {offset} ROWS FETCH NEXT {count} ROWS ONLY"),
             });
         }
+        if engine == Engine::PostgreSql && !args.is_empty() {
+            sql = pg_text_query(&sql, cols);
+        }
         Ok((sql, args))
     }
+}
+
+// Bound PostgreSQL queries use the binary protocol. Ask the server for text
+// representations after filtering and ordering by the original types.
+pub(crate) fn pg_text_query(sql: &str, cols: &[Column]) -> String {
+    let fields = cols
+        .iter()
+        .map(|c| {
+            let name = Engine::PostgreSql.quote(&c.name);
+            format!("{name}::text AS {name}")
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("SELECT {fields} FROM ({sql}) AS qd_rows")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,7 +217,7 @@ impl Change {
     pub fn prepare(&self, engine: Engine, table: &Table, columns: &[Column]) -> Result<Plan> {
         ensure!(
             !table.view && !columns.is_empty() && columns.iter().all(|c| c.base),
-            "仅支持 InnoDB 或 SQL Server 基表"
+            "当前对象不支持增删记录"
         );
         let target = table.sql(engine);
         let mut args = vec![];
@@ -225,8 +244,10 @@ impl Change {
                 }
                 let values = if names.is_empty() {
                     match engine {
-                        Engine::SqlServer => "DEFAULT VALUES".into(),
-                        Engine::MySql => "() VALUES ()".into(),
+                        Engine::SqlServer | Engine::Sqlite | Engine::PostgreSql => {
+                            "DEFAULT VALUES".into()
+                        }
+                        Engine::MySql | Engine::MariaDb => "() VALUES ()".into(),
                     }
                 } else {
                     format!("({}) VALUES ({})", names.join(", "), params.join(", "))
@@ -246,7 +267,7 @@ impl Change {
                 let mut read = vec![];
                 for (c, cell) in columns.iter().zip(row).filter(|(c, _)| c.pk) {
                     ensure!(
-                        c.safe_key() && cell.value.is_some() && c.valid_value(&cell.value),
+                        c.safe_key(engine) && cell.value.is_some() && c.valid_value(&cell.value),
                         "主键类型不支持或值不完整"
                     );
                     args.push(cell.value.clone());
@@ -255,7 +276,8 @@ impl Change {
                 }
                 ensure!(!args.is_empty(), "没有主键，无法安全删除");
                 let (hint, suffix) = match engine {
-                    Engine::MySql => ("", " FOR UPDATE"),
+                    Engine::MySql | Engine::MariaDb | Engine::PostgreSql => ("", " FOR UPDATE"),
+                    Engine::Sqlite => ("", ""),
                     Engine::SqlServer => (" WITH (UPDLOCK,HOLDLOCK)", ""),
                 };
                 let select = format!(

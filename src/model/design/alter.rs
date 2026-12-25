@@ -33,6 +33,7 @@ pub struct Revision {
 }
 pub fn types(e: Engine) -> &'static [&'static str] {
     match e {
+        Engine::MariaDb | Engine::Sqlite | Engine::PostgreSql => &[],
         Engine::MySql => &[
             "varchar",
             "char",

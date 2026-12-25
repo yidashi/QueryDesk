@@ -87,7 +87,7 @@ enum Kind {
 /// Token boundaries are byte offsets. ASCII delimiters cannot split a UTF-8 code point.
 fn token(s: &str, engine: Engine) -> (Kind, usize) {
     let b = s.as_bytes();
-    let mysql = engine == Engine::MySql;
+    let mysql = engine.mysql();
     if b[0] == b';' {
         return (Kind::End, 1);
     }
@@ -116,7 +116,26 @@ fn token(s: &str, engine: Engine) -> (Kind, usize) {
         return (Kind::Comment, b.len());
     }
     let q = b[0];
-    if q == 39 || q == 34 || (mysql && q == 96) || (!mysql && q == 91) {
+    if engine == Engine::PostgreSql
+        && q == b'$'
+        && let Some(end) = s[1..].find('$')
+    {
+        let tag = &s[1..1 + end];
+        if !tag.starts_with(|c: char| c.is_ascii_digit())
+            && tag.chars().all(|c| c.is_alphanumeric() || c == '_')
+        {
+            let delimiter = &s[..end + 2];
+            let size = s[delimiter.len()..]
+                .find(delimiter)
+                .map_or(s.len(), |i| i + 2 * delimiter.len());
+            return (Kind::Quoted, size);
+        }
+    }
+    if q == 39
+        || q == 34
+        || ((mysql || engine == Engine::Sqlite) && q == 96)
+        || (matches!(engine, Engine::SqlServer | Engine::Sqlite) && q == 91)
+    {
         let end = if q == 91 { 93 } else { q };
         let mut i = 1;
         while i < b.len() {
@@ -215,3 +234,16 @@ const KEYWORDS: &[&str] = &[
     "LEFT", "RIGHT", "FULL", "INNER", "OUTER", "UNION", "ALL", "BETWEEN", "EXISTS", "BEGIN",
     "ROLLBACK", "COMMIT",
 ];
+
+#[test]
+fn postgres_dollar_quoted_body_and_sqlite_identifiers_keep_semicolons() {
+    let block = "DO $fn$ BEGIN PERFORM 1; PERFORM 2; END $fn$;";
+    assert_eq!(
+        current(&format!("{block} SELECT 3;"), 18, Engine::PostgreSql),
+        block
+    );
+    assert_eq!(
+        current("SELECT `a;b` FROM t; SELECT 3;", 7, Engine::Sqlite),
+        "SELECT `a;b` FROM t;"
+    );
+}

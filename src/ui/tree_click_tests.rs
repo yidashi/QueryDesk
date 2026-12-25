@@ -955,3 +955,32 @@ fn filtering_keeps_comments_paired_with_their_own_table() {
     assert!(w.object("客户订单").is_some());
     assert_eq!(w.app.w.pending, 0);
 }
+
+#[test]
+fn sqlite_opens_main_and_shows_tables_without_a_password_dialog() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("客户.db");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT);")
+        .unwrap();
+    let mut w = Window::new();
+    w.app.action(Action::New(Engine::Sqlite), &w.ctx);
+    let mut form = w.app.form.take().unwrap();
+    form.p.host = path.display().to_string();
+    let p = form.resolved(&w.app.items).unwrap();
+    assert_eq!(p.name, "客户.db");
+    w.app.items.push(p);
+    w.app
+        .action(Action::OpenSaved(w.app.items.len() - 1), &w.ctx);
+    for _ in 0..150 {
+        w.frame(vec![]);
+        if w.app.w.pending == 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(w.app.form.is_none());
+    assert!(w.object("customers").is_some());
+    assert!(w.object("＋ 新建表").is_none());
+}

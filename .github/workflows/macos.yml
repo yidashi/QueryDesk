@@ -31,6 +31,7 @@ jobs:
             ~/.cargo/registry
             target/release
           key: macos-${{ runner.arch }}-1.94.1-${{ hashFiles('Cargo.lock') }}
+          restore-keys: macos-${{ runner.arch }}-1.94.1-
       - name: Build
         run: cargo build --locked --release
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

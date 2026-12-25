@@ -1,12 +1,18 @@
 [package]
 name = "querydesk"
-version = "0.16.0"
+version = "0.17.0"
 edition = "2024"
-description = "A desktop database client for MySQL and SQL Server built with Rust and egui"
+description = "A desktop SQL client for MySQL, SQL Server, PostgreSQL, SQLite and MariaDB"
 repository = "https://github.com/yidashi/QueryDesk"
 license = "Apache-2.0"
 
 [dependencies]
+bytes = "1"
+tokio-postgres = "0.7"
+tokio-postgres-rustls = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring","std","tls12"] }
+webpki-roots = "1"
+rusqlite = {version="0.37", features=["bundled","hooks"]}
 russh = {version="0.67.1", default-features=false, features=["ring","key-rsa","key-encryption","key-ecdsa","cipher-aes-gcm","cipher-aes-ctr","kex-ecdh"]}
 anyhow = "1"
 serde = {version="1",features=["derive"]}
@@ -18,7 +24,7 @@ tokio = {version="1",features=["rt-multi-thread","macros","io-util","net","sync"
 mysql_async = {version="0.36", default-features=false, features=["minimal-rust","rustls-tls","ring","chrono"]}
 tiberius = {version="0.12",default-features=false,features=["rustls","tds73","chrono"]}
 chrono="0.4"
-tokio-util = {version="0.7",features=["compat"]}
+tokio-util = {version="0.7",features=["compat","rt"]}
 futures-util="0.3"
 csv="1"
 tempfile="3"

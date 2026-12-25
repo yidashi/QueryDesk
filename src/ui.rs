@@ -65,6 +65,9 @@ fn engine(e: Engine) -> &'static str {
     match e {
         Engine::MySql => "MySQL",
         Engine::SqlServer => "SQL Server",
+        Engine::PostgreSql => "PostgreSQL",
+        Engine::Sqlite => "SQLite",
+        Engine::MariaDb => "MariaDB",
     }
 }
 fn primary(ui: &mut Ui, s: &str) -> ResponseWidget {
@@ -159,6 +162,27 @@ impl Form {
     fn resolved(&self, items: &[Profile]) -> anyhow::Result<Profile> {
         let mut p = self.p.clone();
         p.host = p.host.trim().into();
+        if p.engine == Engine::Sqlite {
+            let path = std::path::Path::new(&p.host);
+            anyhow::ensure!(
+                path.is_absolute() && path.is_file(),
+                "请选择已存在的 SQLite 数据库文件"
+            );
+            if p.name.trim().is_empty() {
+                p.name = path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+            }
+            p.port = 0;
+            p.ssh = Default::default();
+            p.clear_secrets();
+            p.user.clear();
+            p.database = "main".into();
+            p.insecure = false;
+            return Ok(p);
+        }
         p.ssh.host = p.ssh.host.trim().into();
         if !p.ssh.enabled {
             p.ssh_secret.zeroize();
@@ -218,64 +242,30 @@ impl Form {
         use popup::{input, label};
         let width = ui.available_width();
         ui.horizontal(|ui| {
-            for e in [Engine::MySql, Engine::SqlServer] {
+            ui.spacing_mut().item_spacing.x = 4.;
+            for e in Engine::ALL {
                 let active = self.p.engine == e;
-                let (r, hit) =
-                    ui.allocate_exact_size(vec2((width - 10.) / 2., 39.), Sense::click());
-                let painter = ui.painter();
-                painter.rect(
-                    r,
-                    6.,
-                    if active {
-                        PALE
-                    } else if hit.hovered() {
-                        Color32::from_rgb(248, 251, 254)
-                    } else {
-                        Color32::WHITE
-                    },
-                    Stroke::new(
-                        if active { 1.4 } else { 1. },
-                        if active {
-                            BLUE
+                let r = ui.add_sized(
+                    [(width - 16.) / 5., 34.],
+                    Button::new(RichText::new(engine(e)).size(13.)).selected(active),
+                );
+                if r.clicked() && !active {
+                    if e == Engine::Sqlite || self.p.engine == Engine::Sqlite {
+                        self.p.host = if e == Engine::Sqlite {
+                            String::new()
                         } else {
-                            Color32::from_rgb(213, 224, 234)
-                        },
-                    ),
-                    StrokeKind::Inside,
-                );
-                icons::draw(
-                    painter,
-                    r.left_center() + vec2(21., 0.),
-                    20.,
-                    icons::Icon::Database(e),
-                );
-                painter.text(
-                    r.left_center() + vec2(42., 0.),
-                    Align2::LEFT_CENTER,
-                    engine(e),
-                    FontId::proportional(15.),
-                    if active { BLUE } else { INK },
-                );
-                let dot = r.right_center() - vec2(18., 0.);
-                painter.circle_stroke(
-                    dot,
-                    6.,
-                    Stroke::new(
-                        1.3,
-                        if active {
-                            BLUE
-                        } else {
-                            Color32::from_rgb(193, 205, 219)
-                        },
-                    ),
-                );
-                if active {
-                    painter.circle_filled(dot, 3.5, BLUE);
-                }
-                if hit.clicked() && !active {
+                            "localhost".into()
+                        };
+                        self.p.user.clear();
+                        self.p.database.clear();
+                        self.p.ssh = Default::default();
+                        self.p.ssh_secret.zeroize();
+                        self.remember = false;
+                    }
                     self.p.engine = e;
-                    self.p.port = if e == Engine::MySql { 3306 } else { 1433 };
+                    self.p.port = e.port();
                     self.p.insecure = false;
+                    self.has_saved = false;
                     self.p.password.zeroize();
                 }
             }
@@ -294,6 +284,25 @@ impl Form {
                     groups.select(&mut panes[1], &mut self.group);
                 });
                 ui.add_space(3.);
+                if self.p.engine == Engine::Sqlite {
+                    label(ui, "SQLite 数据库文件");
+                    ui.horizontal(|ui| {
+                        let field = input(&mut self.p.host, "已有 .db 或 .sqlite 文件的绝对路径");
+                        #[cfg(windows)]
+                        let field = field.desired_width(width - 102.);
+                        ui.add(field);
+                        #[cfg(windows)]
+                        if ui.button("浏览…").clicked()
+                            && let Some(file) = rfd::FileDialog::new()
+                                .set_title("选择 SQLite 数据库")
+                                .pick_file()
+                        {
+                            self.p.host = file.display().to_string();
+                        }
+                    });
+                    ui.weak("直接打开本地数据库，无需服务器或密码。");
+                    return;
+                }
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(width - 126.);
@@ -314,7 +323,12 @@ impl Form {
                     label(&mut panes[0], "用户名");
                     panes[0].add(input(&mut self.p.user, "登录账号"));
                     label(&mut panes[1], "初始数据库");
-                    panes[1].add(input(&mut self.p.database, "可选"));
+                    let hint = if self.p.engine == Engine::PostgreSql {
+                        "默认 postgres"
+                    } else {
+                        "可选"
+                    };
+                    panes[1].add(input(&mut self.p.database, hint));
                 });
                 ui.add_space(3.);
                 label(ui, "密码");
@@ -337,7 +351,7 @@ impl Form {
                     ui.separator();
                     ui.checkbox(
                         &mut self.p.insecure,
-                        if self.p.engine == Engine::MySql {
+                        if self.p.engine != Engine::SqlServer {
                             "关闭 TLS"
                         } else {
                             "信任服务器证书"
@@ -346,7 +360,7 @@ impl Form {
                     if self.p.insecure {
                         ui.colored_label(
                             Color32::from_rgb(172, 87, 14),
-                            if self.p.engine == Engine::MySql {
+                            if self.p.engine != Engine::SqlServer {
                                 "数据库 TLS 已关闭"
                             } else {
                                 "不验证服务器证书"
@@ -389,7 +403,9 @@ impl Form {
             |ui| {
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut self.ssh_tab, false, "常规");
-                    ui.selectable_value(&mut self.ssh_tab, true, "SSH 隧道");
+                    if self.p.engine != Engine::Sqlite {
+                        ui.selectable_value(&mut self.ssh_tab, true, "SSH 隧道");
+                    }
                     if self.p.ssh.enabled {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.colored_label(GREEN, "●  已启用 SSH");
@@ -411,8 +427,8 @@ impl Form {
                 popup::feedback(ui, &self.msg, self.ok);
                 popup::divider(ui);
                 let valid = !self.p.host.trim().is_empty()
-                    && !self.p.user.trim().is_empty()
-                    && self.p.port > 0;
+                    && (self.p.engine == Engine::Sqlite
+                        || (!self.p.user.trim().is_empty() && self.p.port > 0));
                 ui.horizontal(|ui| {
                     if button(ui, "测试连接", None, valid && self.waiting.is_none()) {
                         self.ok = false;
@@ -506,7 +522,8 @@ impl Browser {
                 *action = Some(Action::Open(t.clone()));
                 ui.close_menu()
             }
-            if !t.view && ui.button("设计表…").clicked() {
+            if self.p.engine.supports_design_and_copy() && !t.view && ui.button("设计表…").clicked()
+            {
                 *action = Some(Action::Design(Some(t.clone())));
                 ui.close_menu();
             }
@@ -603,7 +620,7 @@ impl App {
             }
             Action::OpenSaved(i) => {
                 let mut p = self.items[i].clone();
-                if p.password.is_empty() {
+                if p.engine != Engine::Sqlite && p.password.is_empty() {
                     match WindowsVault.read(&p) {
                         Ok(Some(password)) => {
                             if let Err(e) = vault::restore(&mut p, &password) {
@@ -648,7 +665,12 @@ impl App {
                 self.form = Some(Form::new(
                     Profile {
                         engine: e,
-                        port: if e == Engine::MySql { 3306 } else { 1433 },
+                        port: e.port(),
+                        host: if e == Engine::Sqlite {
+                            String::new()
+                        } else {
+                            "localhost".into()
+                        },
                         ..Default::default()
                     },
                     None,
@@ -690,7 +712,11 @@ impl App {
                 }
             }
             Action::Design(t) => {
-                if b.connected() && !b.p.database.is_empty() && t.as_ref().is_none_or(|t| !t.view) {
+                if b.p.engine.supports_design_and_copy()
+                    && b.connected()
+                    && !b.p.database.is_empty()
+                    && t.as_ref().is_none_or(|t| !t.view)
+                {
                     self.objects = false;
                     self.tabs.design(b.p.clone(), t, &mut self.w, ctx);
                 }
@@ -842,17 +868,21 @@ impl App {
                     } else {
                         ui.colored_label(BLUE, engine(p.engine));
                         ui.separator();
-                        ui.label(format!(
-                            "{}  ·  {}@{}   /   {}",
-                            p.name,
-                            p.user,
-                            p.address(),
-                            p.database
-                        ));
+                        if p.engine == Engine::Sqlite {
+                            ui.add(Label::new(&p.host).truncate());
+                        } else {
+                            ui.label(format!(
+                                "{}  ·  {}@{}   /   {}",
+                                p.name,
+                                p.user,
+                                p.address(),
+                                p.database
+                            ));
+                        }
                         if p.insecure {
                             ui.colored_label(
                                 Color32::from_rgb(175, 90, 5),
-                                if p.engine == Engine::MySql {
+                                if p.engine != Engine::SqlServer {
                                     "数据库 TLS 已关闭"
                                 } else {
                                     "未验证证书"

@@ -53,6 +53,10 @@ impl Transfer {
             "跨连接复制需要相同的数据库类型"
         );
         ensure!(!from.view && !to.view, "仅支持复制基表");
+        ensure!(
+            source.engine.supports_design_and_copy(),
+            "此数据库暂不支持跨连接复制"
+        );
         let mysql = source.engine == Engine::MySql;
         for (p, t) in [(source, from), (target, to)] {
             ensure!(!p.database.is_empty(), "请选择数据库");

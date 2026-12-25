@@ -353,6 +353,12 @@ impl Browser {
                 server.databases = Some(dbs);
                 if first && !initial.is_empty() {
                     let db = Node::Database(name.into(), initial);
+                    if server.profile.engine == Engine::Sqlite
+                        && self.selected.as_ref() == Some(&key)
+                    {
+                        self.selected = Some(db.clone());
+                        self.view = false;
+                    }
                     self.set_open(&db, true);
                     self.fetch(db, false, w, ctx)
                 }
@@ -479,7 +485,7 @@ impl Browser {
     }
 }
 pub(super) fn table_label(engine: Engine, t: &Table) -> String {
-    if engine == Engine::SqlServer {
+    if matches!(engine, Engine::SqlServer | Engine::PostgreSql) {
         format!("{}.{}", t.schema, t.name)
     } else {
         t.name.clone()
@@ -836,7 +842,7 @@ impl Browser {
             let n = Node::Database(p.name.clone(), db.clone());
             if let Some(r) = self.row(ui, &n, 2, db, None, action) {
                 r.context_menu(|ui| {
-                    if ui.button("新建表…").clicked() {
+                    if p.engine.supports_design_and_copy() && ui.button("新建表…").clicked() {
                         *action = Some(Action::Tree(n.clone(), Intent::Design));
                         ui.close_menu();
                     }
@@ -869,7 +875,8 @@ impl Browser {
                 );
                 if !view && let Some(r) = folder_row {
                     r.context_menu(|ui| {
-                        if ui.button("新建表…").clicked() {
+                        if p.engine.supports_design_and_copy() && ui.button("新建表…").clicked()
+                        {
                             *action = Some(Action::Tree(folder.clone(), Intent::Design));
                             ui.close_menu();
                         }
@@ -894,7 +901,10 @@ impl Browser {
                                 *action = Some(Action::Tree(key.clone(), Intent::Open));
                                 ui.close_menu()
                             }
-                            if !view && ui.button("设计表…").clicked() {
+                            if p.engine.supports_design_and_copy()
+                                && !view
+                                && ui.button("设计表…").clicked()
+                            {
                                 *action = Some(Action::Tree(key.clone(), Intent::Design));
                                 ui.close_menu();
                             }

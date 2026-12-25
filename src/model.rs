@@ -14,6 +14,32 @@ pub enum Engine {
     #[default]
     MySql,
     SqlServer,
+    PostgreSql,
+    Sqlite,
+    MariaDb,
+}
+impl Engine {
+    pub const ALL: [Self; 5] = [
+        Self::MySql,
+        Self::SqlServer,
+        Self::PostgreSql,
+        Self::Sqlite,
+        Self::MariaDb,
+    ];
+    pub fn port(self) -> u16 {
+        match self {
+            Self::MySql | Self::MariaDb => 3306,
+            Self::SqlServer => 1433,
+            Self::PostgreSql => 5432,
+            Self::Sqlite => 0,
+        }
+    }
+    pub fn mysql(self) -> bool {
+        matches!(self, Self::MySql | Self::MariaDb)
+    }
+    pub fn supports_design_and_copy(self) -> bool {
+        matches!(self, Self::MySql | Self::SqlServer)
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +124,9 @@ impl Profile {
         self.ssh_secret.zeroize();
     }
     pub fn address(&self) -> String {
+        if self.engine == Engine::Sqlite {
+            return self.host.clone();
+        }
         let mut address = format!("{}:{}", self.host, self.port);
         if self.ssh.enabled {
             address.push_str(&format!("  ·  SSH {}:{}", self.ssh.host, self.ssh.port));
@@ -228,14 +257,16 @@ pub enum Reply {
 impl Engine {
     pub fn quote(self, name: &str) -> String {
         match self {
-            Self::MySql => format!("`{}`", name.replace('`', "``")),
+            Self::MySql | Self::MariaDb => format!("`{}`", name.replace('`', "``")),
+            Self::PostgreSql | Self::Sqlite => format!("\"{}\"", name.replace('"', "\"\"")),
             Self::SqlServer => format!("[{}]", name.replace(']', "]]")),
         }
     }
 
     fn parameter(self, index: usize) -> String {
         match self {
-            Self::MySql => "?".into(),
+            Self::MySql | Self::MariaDb | Self::Sqlite => "?".into(),
+            Self::PostgreSql => format!("${index}"),
             Self::SqlServer => format!("@P{index}"),
         }
     }
@@ -248,10 +279,12 @@ impl Engine {
         // MySQL can coerce text parameters to double in integer comparisons.
         // DECIMAL(20,0) covers the full signed and unsigned BIGINT ranges.
         match (self, column.integer()) {
-            (Self::MySql, true) => format!("{name} = CAST({p} AS DECIMAL(20,0))"),
-            (Self::SqlServer, true) => format!("{name} = {p}"),
+            (Self::MySql | Self::MariaDb, true) => format!("{name} = CAST({p} AS DECIMAL(20,0))"),
+            (Self::Sqlite, _) => format!("{name} COLLATE BINARY = {p}"),
+            (Self::PostgreSql, false) => format!("{name}::text COLLATE \"C\" = {p}"),
+            (Self::PostgreSql | Self::SqlServer, true) => format!("{name} = {p}"),
             // Compare the same encoding byte for byte, including trailing spaces.
-            (Self::MySql, false) => format!(
+            (Self::MySql | Self::MariaDb, false) => format!(
                 "CAST(CONVERT({name} USING utf8mb4) AS BINARY) = CAST(CONVERT({p} USING utf8mb4) AS BINARY)"
             ),
             (Self::SqlServer, false) => format!(
@@ -286,7 +319,7 @@ impl Column {
     fn integer(&self) -> bool {
         matches!(
             self.kind.as_str(),
-            "tinyint" | "smallint" | "mediumint" | "int" | "bigint"
+            "tinyint" | "smallint" | "mediumint" | "int" | "bigint" | "integer"
         )
     }
 
@@ -298,16 +331,18 @@ impl Column {
     }
 
     pub fn supported(&self, engine: Engine) -> bool {
-        self.safe_key()
-            || (engine == Engine::MySql
+        self.safe_key(engine)
+            || (engine.mysql()
                 && matches!(
                     self.kind.as_str(),
                     "tinytext" | "text" | "mediumtext" | "longtext"
                 ))
     }
 
-    pub fn safe_key(&self) -> bool {
-        self.integer() || matches!(self.kind.as_str(), "varchar" | "nvarchar")
+    pub fn safe_key(&self, engine: Engine) -> bool {
+        self.integer()
+            || matches!(self.kind.as_str(), "varchar" | "nvarchar")
+            || (matches!(engine, Engine::Sqlite | Engine::PostgreSql) && self.kind == "text")
     }
 }
 
@@ -329,7 +364,7 @@ impl Edit {
         ensure!(self.columns.iter().any(|col| col.pk), "无主键的表只读");
         for (col, cell) in self.columns.iter().zip(&self.row).filter(|(col, _)| col.pk) {
             ensure!(
-                col.safe_key()
+                col.safe_key(engine)
                     && !cell.truncated
                     && cell.value.is_some()
                     && col.valid_value(&cell.value),

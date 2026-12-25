@@ -13,7 +13,13 @@ fn target(p: &Profile) -> String {
         hash.update(s.as_bytes());
     }
     hash.update([
-        u8::from(p.engine == crate::model::Engine::SqlServer),
+        match p.engine {
+            crate::model::Engine::MySql => 0,
+            crate::model::Engine::SqlServer => 1,
+            crate::model::Engine::PostgreSql => 2,
+            crate::model::Engine::Sqlite => 3,
+            crate::model::Engine::MariaDb => 4,
+        },
         u8::from(p.insecure),
     ]);
     hash.update(p.port.to_le_bytes());

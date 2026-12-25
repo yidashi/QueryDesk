@@ -66,7 +66,9 @@ impl Catalog<'_> {
                 for &word in KEYWORDS {
                     if matches!(
                         (engine, word),
-                        (Engine::MySql, "TOP" | "FULL") | (Engine::SqlServer, "LIMIT" | "SHOW")
+                        (Engine::MySql | Engine::MariaDb, "TOP" | "FULL")
+                            | (Engine::PostgreSql | Engine::Sqlite, "TOP")
+                            | (Engine::SqlServer, "LIMIT" | "SHOW")
                     ) {
                         continue;
                     }
