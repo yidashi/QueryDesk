@@ -16,6 +16,10 @@ fn appearance(ctx: &Context) {
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc".into(),
         "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf".into(),
         "/System/Library/Fonts/PingFang.ttc".into(),
+        "/System/Library/Fonts/STHeiti Light.ttc".into(),
+        "/System/Library/Fonts/STHeiti Medium.ttc".into(),
+        "/System/Library/Fonts/Hiragino Sans GB.ttc".into(),
+        "/System/Library/Fonts/Supplemental/Songti.ttc".into(),
     ];
     // Keep one shared copy for all pixel scales. Owned epaint fonts clone the whole TTC.
     static CJK: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
@@ -99,4 +103,16 @@ fn late_response_is_ignored() {
     assert!(!runtime::matches(Some(new), old));
     assert!(runtime::matches(Some(new), new));
     assert!(!runtime::matches(None, new));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_renders_chinese_labels() {
+    let ctx = Context::default();
+    appearance(&ctx);
+    let _ = ctx.run(RawInput::default(), |ctx| {
+        assert!(ctx.fonts(|fonts| {
+            fonts.has_glyphs(&FontId::proportional(14.), "新建连接对象查询字段注释")
+        }));
+    });
 }

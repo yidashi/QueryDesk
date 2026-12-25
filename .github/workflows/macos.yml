@@ -1,0 +1,53 @@
+name: Package macOS
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Select Rust toolchain
+        run: |
+          rustup toolchain install 1.94.1 --profile minimal
+          rustup override set 1.94.1
+          rustc -vV
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target/release
+          key: macos-${{ runner.arch }}-1.94.1-${{ hashFiles('Cargo.lock') }}
+      - name: Build
+        run: cargo build --locked --release
+      - name: Package and validate disk image
+        run: bash packaging/macos.sh
+      - name: Run tests
+        run: cargo test --locked --release
+      - name: Launch packaged app
+        run: |
+          dist/QueryDesk.app/Contents/MacOS/querydesk &
+          pid=$!
+          sleep 8
+          kill -0 "$pid"
+          kill -TERM "$pid"
+          wait "$pid" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: QueryDesk-macOS-${{ runner.arch }}
+          path: dist/*.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
