@@ -1,0 +1,16 @@
+/target
+/.superpowers/
+/docs/superpowers/
+
+# Local connection profiles, environment files and keys
+connections.json
+groups.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.ppk
+id_rsa
+id_ed25519

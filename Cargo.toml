@@ -1,0 +1,40 @@
+[package]
+name = "querydesk"
+version = "0.16.0"
+edition = "2024"
+description = "A desktop database client for MySQL and SQL Server built with Rust and egui"
+repository = "https://github.com/yidashi/QueryDesk"
+license = "Apache-2.0"
+
+[dependencies]
+russh = {version="0.67.1", default-features=false, features=["ring","key-rsa","key-encryption","key-ecdsa","cipher-aes-gcm","cipher-aes-ctr","kex-ecdh"]}
+anyhow = "1"
+serde = {version="1",features=["derive"]}
+serde_json = "1"
+dirs = "6"
+eframe = {version="0.31", default-features=false,features=["glow","default_fonts","x11","wayland"]}
+egui_extras = {version="0.31",default-features=false}
+tokio = {version="1",features=["rt-multi-thread","macros","io-util","net","sync","time"]}
+mysql_async = {version="0.36", default-features=false, features=["minimal-rust","rustls-tls","ring","chrono"]}
+tiberius = {version="0.12",default-features=false,features=["rustls","tds73","chrono"]}
+chrono="0.4"
+tokio-util = {version="0.7",features=["compat"]}
+futures-util="0.3"
+csv="1"
+tempfile="3"
+hex="0.4"
+sha2 = "0.10"
+zeroize = "1.9"
+[target.'cfg(windows)'.dependencies]
+rfd={version="0.15",default-features=false}
+windows-sys = {version="0.61",features=["Win32_Foundation","Win32_Security_Credentials"]}
+
+[profile.release]
+opt-level=2
+strip=true
+
+[profile.dev]
+debug=0
+
+[build-dependencies]
+winresource = "0.1"
