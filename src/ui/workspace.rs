@@ -283,9 +283,7 @@ impl App {
                                 .strong(),
                         );
                         info(ui, "数据库", db);
-                        if b.p.engine.supports_design_and_copy()
-                            && primary(ui, "复制所选表").clicked()
-                        {
+                        if primary(ui, "复制所选表").clicked() {
                             *a = Some(Action::CopyTable(Node::Table(
                                 name.clone(),
                                 db.clone(),
@@ -304,10 +302,7 @@ impl App {
                     });
                     ui.add_space(3.);
                     ui.horizontal_wrapped(|ui| {
-                        if b.p.engine.supports_design_and_copy()
-                            && !t.view
-                            && ui.button("设计表…").clicked()
-                        {
+                        if !t.view && ui.button("设计表…").clicked() {
                             *a = Some(Action::Design(Some(t.clone())));
                         }
                         if ui.button("打开数据").clicked() {
@@ -445,14 +440,10 @@ impl App {
                 }
             }
             ui.separator();
-            if b.p.engine.supports_design_and_copy() && primary(ui, "＋ 新建表").clicked() {
+            if primary(ui, "＋ 新建表").clicked() {
                 *a = Some(Action::Design(None));
             }
-            if b.p.engine.supports_design_and_copy()
-                && !b.view
-                && b.copied.is_some()
-                && ui.button("粘贴表…").clicked()
-            {
+            if !b.view && b.copied.is_some() && ui.button("粘贴表…").clicked() {
                 *a = Some(Action::PasteTable(Node::Database(
                     b.p.name.clone(),
                     b.p.database.clone(),
@@ -461,7 +452,6 @@ impl App {
             if let Some(Node::Table(name, db, t)) = &b.selected
                 && name == &b.p.name
                 && db == &b.p.database
-                && b.p.engine.supports_design_and_copy()
                 && !t.view
                 && !b.view
             {

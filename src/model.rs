@@ -37,8 +37,23 @@ impl Engine {
     pub fn mysql(self) -> bool {
         matches!(self, Self::MySql | Self::MariaDb)
     }
-    pub fn supports_design_and_copy(self) -> bool {
-        matches!(self, Self::MySql | Self::SqlServer)
+    pub fn has_schemas(self) -> bool {
+        matches!(self, Self::PostgreSql | Self::SqlServer)
+    }
+    pub fn identifier_len(self, s: &str) -> usize {
+        match self {
+            Self::PostgreSql => s.len(),
+            Self::SqlServer => s.encode_utf16().count(),
+            _ => s.chars().count(),
+        }
+    }
+    pub fn identifier_limit(self) -> usize {
+        match self {
+            Self::PostgreSql => 63,
+            Self::SqlServer => 128,
+            Self::Sqlite => usize::MAX,
+            _ => 64,
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "querydesk"
-version = "0.17.0"
+version = "0.19.2"
 edition = "2024"
 description = "A desktop SQL client for MySQL, SQL Server, PostgreSQL, SQLite and MariaDB"
 repository = "https://github.com/yidashi/QueryDesk"
@@ -18,7 +18,7 @@ anyhow = "1"
 serde = {version="1",features=["derive"]}
 serde_json = "1"
 dirs = "6"
-eframe = {version="0.31", default-features=false,features=["glow","default_fonts","x11","wayland"]}
+egui = "0.31"
 egui_extras = {version="0.31",default-features=false}
 tokio = {version="1",features=["rt-multi-thread","macros","io-util","net","sync","time"]}
 mysql_async = {version="0.36", default-features=false, features=["minimal-rust","rustls-tls","ring","chrono"]}
@@ -31,7 +31,15 @@ tempfile="3"
 hex="0.4"
 sha2 = "0.10"
 zeroize = "1.9"
+
+[target.'cfg(not(windows))'.dependencies]
+eframe = {version="0.31", default-features=false,features=["glow","default_fonts","x11","wayland"]}
+
 [target.'cfg(windows)'.dependencies]
+egui-directx11 = "0.8"
+egui-winit = { version="0.31", default-features=false, features=["clipboard"] }
+winit = { version="0.30", default-features=false, features=["rwh_06"] }
+windows = { version="0.61", features=["Win32_Graphics_Direct3D11","Win32_Graphics_Direct3D","Win32_Graphics_Dxgi_Common","Win32_System_RemoteDesktop","Win32_UI_WindowsAndMessaging"] }
 rfd={version="0.15",default-features=false}
 windows-sys = {version="0.61",features=["Win32_Foundation","Win32_Security_Credentials"]}
 

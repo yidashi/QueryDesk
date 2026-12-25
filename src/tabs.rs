@@ -2,7 +2,7 @@ mod bar;
 mod history;
 use crate::model::*;
 use crate::runtime::{Response, Worker};
-use eframe::egui::*;
+use egui::*;
 use std::{ops::Range, path::PathBuf};
 
 mod designer;

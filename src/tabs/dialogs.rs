@@ -220,7 +220,7 @@ impl Tab {
             || self.title(),
             |t| {
                 if t.schema.is_empty()
-                    || (self.p.engine == Engine::MySql && t.schema == self.p.database)
+                    || (!self.p.engine.has_schemas() && t.schema == self.p.database)
                 {
                     t.name.clone()
                 } else {

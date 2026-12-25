@@ -1,11 +1,13 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 use querydesk::{db, model};
+#[cfg(any(windows, test))]
+mod render;
 mod runtime;
 mod sql;
 mod tabs;
 mod ui;
 mod vault;
-use eframe::egui::{self, *};
+use egui::*;
 
 fn appearance(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
@@ -72,16 +74,27 @@ fn appearance(ctx: &Context) {
         s.visuals.override_text_color = Some(Color32::from_rgb(32, 49, 68));
     });
 }
+fn viewport() -> egui::ViewportBuilder {
+    egui::ViewportBuilder::default()
+        .with_title("QueryDesk")
+        .with_icon(IconData {
+            rgba: include_bytes!(concat!(env!("OUT_DIR"), "/logo.rgba")).to_vec(),
+            width: 64,
+            height: 64,
+        })
+        .with_inner_size([1150., 730.])
+        .with_min_inner_size([890., 540.])
+}
+
+#[cfg(windows)]
+fn main() -> std::process::ExitCode {
+    render::run()
+}
+
+#[cfg(not(windows))]
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_icon(IconData {
-                rgba: include_bytes!(concat!(env!("OUT_DIR"), "/logo.rgba")).to_vec(),
-                width: 64,
-                height: 64,
-            })
-            .with_inner_size([1150., 730.])
-            .with_min_inner_size([890., 540.]),
+        viewport: viewport(),
         ..Default::default()
     };
     eframe::run_native(

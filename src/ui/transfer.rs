@@ -36,10 +36,6 @@ pub(super) struct CopyDialog {
 }
 impl Browser {
     pub fn copy_menu(&self, ui: &mut Ui, node: &Node, action: &mut Option<Action>) {
-        if matches!(node,Node::Table(s,..)|Node::Database(s,..)|Node::Folder(s,..) if self.sessions.get(s).is_some_and(|v|!v.profile.engine.supports_design_and_copy()))
-        {
-            return;
-        }
         let count = match node {
             Node::Table(s, d, _) if self.selection.contains(node) => self.selection.count(s, d),
             _ => 1,
@@ -63,11 +59,7 @@ impl Browser {
         }
     }
     pub fn copy_keys(&self, ctx: &Context) -> Option<Action> {
-        if !self.p.engine.supports_design_and_copy()
-            || !self.object_focus
-            || ctx.wants_keyboard_input()
-            || ctx.memory(|m| m.any_popup_open())
-        {
+        if !self.object_focus || ctx.wants_keyboard_input() || ctx.memory(|m| m.any_popup_open()) {
             return None;
         }
         let node = self.selected.as_ref()?;
@@ -147,14 +139,10 @@ fn suggested_name(name: &str, index: usize, engine: Engine) -> String {
     } else {
         format!("_copy{index}")
     };
-    let mut remaining = if engine == Engine::MySql { 64 } else { 128 } - suffix.len();
+    let mut remaining = engine.identifier_limit() - suffix.len();
     let mut out = String::new();
     for c in name.chars() {
-        let n = if engine == Engine::MySql {
-            1
-        } else {
-            c.len_utf16()
-        };
+        let n = engine.identifier_len(c.encode_utf8(&mut [0; 4]));
         if n > remaining {
             break;
         }
@@ -171,7 +159,7 @@ impl CopyDialog {
             .iter()
             .map(|from| {
                 let mut to = from.clone();
-                if target.engine == Engine::MySql {
+                if !target.engine.has_schemas() {
                     to.schema = target.database.clone();
                 }
                 Item {

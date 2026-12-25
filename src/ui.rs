@@ -4,7 +4,7 @@ use crate::{
     runtime::{Response, Worker, matches},
     tabs::Tabs,
 };
-use eframe::egui::{self, *};
+use egui::*;
 use std::path::PathBuf;
 use zeroize::Zeroize;
 mod groups;
@@ -522,8 +522,7 @@ impl Browser {
                 *action = Some(Action::Open(t.clone()));
                 ui.close_menu()
             }
-            if self.p.engine.supports_design_and_copy() && !t.view && ui.button("设计表…").clicked()
-            {
+            if !t.view && ui.button("设计表…").clicked() {
                 *action = Some(Action::Design(Some(t.clone())));
                 ui.close_menu();
             }
@@ -712,11 +711,7 @@ impl App {
                 }
             }
             Action::Design(t) => {
-                if b.p.engine.supports_design_and_copy()
-                    && b.connected()
-                    && !b.p.database.is_empty()
-                    && t.as_ref().is_none_or(|t| !t.view)
-                {
+                if b.connected() && !b.p.database.is_empty() && t.as_ref().is_none_or(|t| !t.view) {
                     self.objects = false;
                     self.tabs.design(b.p.clone(), t, &mut self.w, ctx);
                 }
@@ -764,6 +759,7 @@ impl App {
         }
     }
 }
+#[cfg(not(windows))]
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         // egui-winit applies the restored size after creating the window. Maximize only afterwards.
@@ -774,7 +770,7 @@ impl eframe::App for App {
     }
 }
 impl App {
-    fn draw(&mut self, ctx: &Context) {
+    pub(crate) fn draw(&mut self, ctx: &Context) {
         while let Some(r) = self.w.poll() {
             if let Some(d) = self.transfer.as_mut().filter(|d| matches(d.waiting, r.id)) {
                 d.receive(r, &mut self.browser, &mut self.w, ctx)
@@ -1046,6 +1042,21 @@ impl App {
     }
 }
 
+#[cfg(all(windows, test))]
+impl App {
+    pub(crate) fn seed_draft(&mut self) {
+        self.objects = false;
+        self.tabs.open_query(
+            Profile {
+                name: "渲染测试".into(),
+                database: "demo".into(),
+                ..Default::default()
+            },
+            "SELECT '查询草稿' AS message;".into(),
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1068,6 +1079,8 @@ mod tests {
     }
     #[test]
     fn grouped_profiles_round_trip_without_passwords() {
+        #[cfg(windows)]
+        let _guard = vault::TEST_STORE.lock().unwrap();
         let mut app = App::new();
         let mut form = Form::new(
             Profile {
@@ -1090,6 +1103,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_remember_and_forget_on_reopen() -> anyhow::Result<()> {
+        let _guard = vault::TEST_STORE.lock().unwrap();
         let unique = format!("qd-synthetic-{:?}", std::time::SystemTime::now());
         let p = Profile {
             name: unique,
@@ -1122,6 +1136,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_remembers_ssh_and_database_without_saving_plaintext() -> anyhow::Result<()> {
+        let _guard = vault::TEST_STORE.lock().unwrap();
         let p = Profile {
             name: format!("qd-ssh-synthetic-{:?}", std::time::SystemTime::now()),
             user: "example".into(),

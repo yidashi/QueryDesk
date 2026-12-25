@@ -98,7 +98,7 @@ fn tab_button(
     label: &str,
     active: bool,
     closable: bool,
-) -> (eframe::egui::Response, bool) {
+) -> (egui::Response, bool) {
     let fg = if active {
         BLUE
     } else {

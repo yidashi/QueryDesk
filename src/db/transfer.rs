@@ -6,10 +6,9 @@ mod my;
 pub(super) async fn run(source: Profile, task: Transfer) -> Result<Reply> {
     task.validate(&source)?;
     match source.engine {
-        Engine::MariaDb | Engine::Sqlite | Engine::PostgreSql => {
-            anyhow::bail!("此数据库暂不支持跨连接复制")
-        }
-        Engine::MySql => my::copy(source, &task).await?,
+        Engine::Sqlite => sqlite::copy(source, task.clone()).await?,
+        Engine::PostgreSql => postgres::copy(source, &task).await?,
+        Engine::MySql | Engine::MariaDb => my::copy(source, &task).await?,
         Engine::SqlServer => ms::copy(source, &task).await?,
     }
     Ok(Reply::Message(if task.data {

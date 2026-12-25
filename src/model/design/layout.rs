@@ -3,13 +3,17 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Primary {
     MySql,
+    Standard,
     Clustered,
     Nonclustered,
     Special,
 }
 
 pub fn integer_type(ty: &str) -> bool {
-    matches!(ty, "tinyint" | "smallint" | "mediumint" | "int" | "bigint")
+    matches!(
+        ty,
+        "integer" | "tinyint" | "smallint" | "mediumint" | "int" | "bigint"
+    )
 }
 pub fn key_type(ty: &str, size: &str) -> bool {
     !matches!(
@@ -88,6 +92,21 @@ impl Design {
                 .any(|(&i, f)| self.original.get(i).is_some_and(|d| d.auto() != f.auto))
     }
     pub fn rebuild(&self, e: Engine) -> bool {
+        if e == Engine::Sqlite && self.alter {
+            return !self.order.is_empty()
+                || self.edits.iter().any(|(&i, edit)| {
+                    let Some(old) = self.original.get(i) else {
+                        return true;
+                    };
+                    let mut renamed = old.draft();
+                    renamed.name.clone_from(&edit.name);
+                    renamed != *edit
+                })
+                || self
+                    .fields
+                    .iter()
+                    .any(|f| f.pk || f.auto || f.default == DefaultValue::CurrentTimestamp);
+        }
         if e != Engine::SqlServer || !self.alter {
             return false;
         }
@@ -131,7 +150,10 @@ impl Design {
             let (pk, identity, nullable) = if let Some(c) = cols.get(i) {
                 if let Some(f) = self.edits.get(&i) {
                     ensure!(
-                        !f.pk || key_type(&f.kind, &f.size),
+                        !f.pk
+                            || key_type(&f.kind, &f.size)
+                            || (matches!(e, Engine::Sqlite | Engine::PostgreSql)
+                                && f.kind == "text"),
                         "字段 {} 不能作为普通主键",
                         f.name
                     );
@@ -177,7 +199,7 @@ impl Design {
             }
         }
         if let Some((id, name)) = auto
-            && e == Engine::MySql
+            && e.mysql()
         {
             // A column move alone must not change the order of a composite key.
             // Unchanged indexes still refer to the pre-rename column names.

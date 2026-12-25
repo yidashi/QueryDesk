@@ -53,24 +53,20 @@ impl Transfer {
             "跨连接复制需要相同的数据库类型"
         );
         ensure!(!from.view && !to.view, "仅支持复制基表");
-        ensure!(
-            source.engine.supports_design_and_copy(),
-            "此数据库暂不支持跨连接复制"
-        );
-        let mysql = source.engine == Engine::MySql;
+        let e = source.engine;
         for (p, t) in [(source, from), (target, to)] {
             ensure!(!p.database.is_empty(), "请选择数据库");
-            ensure!(!mysql || t.schema == p.database, "表所属数据库与连接不一致");
+            ensure!(
+                e.has_schemas() || t.schema == p.database,
+                "表所属数据库与连接不一致"
+            );
             for s in [&t.name, &t.schema] {
                 ensure!(
                     !s.is_empty()
                         && s.trim() == s
                         && !s.chars().any(char::is_control)
-                        && if mysql {
-                            s.chars().count() <= 64 && !s.contains(['.', '/', '\\'])
-                        } else {
-                            s.encode_utf16().count() <= 128
-                        },
+                        && e.identifier_len(s) <= e.identifier_limit()
+                        && (!e.mysql() || !s.contains(['.', '/', '\\'])),
                     "表名或架构名无效，请检查长度和特殊字符"
                 );
             }

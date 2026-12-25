@@ -11,13 +11,7 @@ pub(super) async fn run(p: Profile, job: Query) -> Result<Reply> {
     let running = Arc::new(());
     let active = Arc::downgrade(&running);
     let result=tokio::task::spawn_blocking(move || {
-        let path=std::path::Path::new(&p.host);
-        ensure!(path.is_absolute() && path.is_file(),"请选择已存在的 SQLite 数据库文件（绝对路径）");
-        let mut db=Connection::open_with_flags(path,OpenFlags::SQLITE_OPEN_READ_WRITE|OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
-        db.progress_handler(1000,Some(move ||active.upgrade().is_none()));
-        db.pragma_update(None,"foreign_keys",true)?;
-        db.pragma_update(None,"trusted_schema",false)?;
-        db.query_row("SELECT count(*) FROM main.sqlite_schema",[],|r|r.get::<_,i64>(0))?;
+        let mut db=open(&p,active)?;
         match job{
             Query::Test=>Ok(Reply::Message("连接成功".into())),
             Query::Databases=>Ok(Reply::Databases(vec!["main".into()])),
@@ -113,4 +107,26 @@ fn decode(row: &rusqlite::Row<'_>) -> Result<Vec<Option<String>>> {
             })
         })
         .collect()
+}
+
+mod structure;
+pub(super) use structure::{copy, structure};
+fn open(p: &Profile, active: std::sync::Weak<()>) -> Result<Connection> {
+    ensure!(!p.ssh.enabled, "SQLite 只支持本地文件");
+    let path = std::path::Path::new(&p.host);
+    ensure!(
+        path.is_absolute() && path.is_file(),
+        "请选择已存在的 SQLite 数据库文件（绝对路径）"
+    );
+    let db = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    db.progress_handler(1000, Some(move || active.upgrade().is_none()));
+    db.pragma_update(None, "foreign_keys", true)?;
+    db.pragma_update(None, "trusted_schema", false)?;
+    db.query_row("SELECT count(*) FROM main.sqlite_schema", [], |r| {
+        r.get::<_, i64>(0)
+    })?;
+    Ok(db)
 }

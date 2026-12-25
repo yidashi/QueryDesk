@@ -54,7 +54,7 @@ impl Tab {
         ui.horizontal_wrapped(|ui| {
             ui.colored_label(BLUE, target);
             ui.separator();
-            if engine == Engine::SqlServer {
+            if engine.has_schemas() {
                 ui.label("架构");
                 ui.add_enabled(
                     !existing,
@@ -182,7 +182,7 @@ impl Tab {
             .max_height(((available - 105.) * 0.59).max(98.))
             .show(ui, |ui| {
                 if self.index_page {
-                    indexes(ui, design, &self.columns);
+                    indexes(ui, engine, design, &self.columns);
                 } else {
                     fields(ui, engine, design, &self.columns, &needle);
                 }
@@ -216,10 +216,7 @@ impl Tab {
                 ui.weak("生成后在查询页手动执行");
             }
             if design.rebuild(engine) {
-                ui.colored_label(
-                    Color32::DARK_RED,
-                    "SQL Server 需重建表，仅可从设计器事务提交",
-                );
+                ui.colored_label(Color32::DARK_RED, "需重建表，仅可从设计器事务提交");
                 return;
             }
             copy = ui
@@ -358,12 +355,13 @@ fn existing_keys(
     old: &design::Definition,
     f: &mut design::Revision,
 ) {
-    let auto_pk = e == Engine::MySql && !d.has_primary();
+    let auto_pk = (e.mysql() || e == Engine::Sqlite) && !d.has_primary();
     let was_auto = f.auto;
     let was_key = f.pk || f.auto;
     key_cells(
         ui,
-        design::key_type(&f.kind, &f.size),
+        design::key_type(&f.kind, &f.size)
+            || (matches!(e, Engine::Sqlite | Engine::PostgreSql) && f.kind == "text"),
         &mut f.pk,
         &mut f.auto,
         design::integer_type(&f.kind),
@@ -441,7 +439,7 @@ fn existing_row(ui: &mut Ui, e: Engine, d: &mut Design, i: usize, c: &crate::mod
             ui.weak(locked.unwrap_or("只读"))
                 .on_hover_text("无法完整保留该列的定义，暂不允许直接修改");
         }
-        if e == Engine::MySql {
+        if e.mysql() || e == Engine::PostgreSql {
             ui.add(Label::new(def.map_or("", |x| x.comment.as_str())).truncate());
         }
         if let Some(f) = editable {
@@ -507,7 +505,12 @@ fn existing_row(ui: &mut Ui, e: Engine, d: &mut Design, i: usize, c: &crate::mod
             f.nullable,
             matches!(
                 f.kind.as_str(),
-                "datetime" | "timestamp" | "datetime2" | "datetimeoffset" | "smalldatetime"
+                "datetime"
+                    | "timestamp"
+                    | "timestamptz"
+                    | "datetime2"
+                    | "datetimeoffset"
+                    | "smalldatetime"
             ) || e == Engine::SqlServer && f.kind == "date",
         );
     }
@@ -529,7 +532,7 @@ fn existing_row(ui: &mut Ui, e: Engine, d: &mut Design, i: usize, c: &crate::mod
             d.removed.insert(i);
         }
     });
-    if e == Engine::MySql {
+    if e.mysql() || e == Engine::PostgreSql {
         ui.add(
             TextEdit::singleline(&mut f.comment)
                 .id_salt(("alter-comment", i))
@@ -558,7 +561,7 @@ fn fields(ui: &mut Ui, e: Engine, d: &mut Design, existing: &[crate::model::Colu
     let mut swap = None;
     let n = existing.len();
     let ids = d.rows(n);
-    eframe::egui::Grid::new("design-fields")
+    egui::Grid::new("design-fields")
         .striped(true)
         .min_col_width(25.)
         .spacing([11., 6.])
@@ -577,7 +580,7 @@ fn fields(ui: &mut Ui, e: Engine, d: &mut Design, existing: &[crate::model::Colu
             ] {
                 ui.colored_label(MUTED, title);
             }
-            if d.alter && e == Engine::MySql {
+            if d.alter && (e.mysql() || e == Engine::PostgreSql) {
                 ui.colored_label(MUTED, "注释");
             }
             ui.end_row();
@@ -602,7 +605,9 @@ fn fields(ui: &mut Ui, e: Engine, d: &mut Design, existing: &[crate::model::Colu
                     (pos + 1).to_string(),
                 );
                 ui.horizontal(|ui| {
-                    let can_move = needle.is_empty() && !d.removed.contains(&row);
+                    let can_move = needle.is_empty()
+                        && !d.removed.contains(&row)
+                        && !(d.alter && e == Engine::PostgreSql);
                     for (label, tip, to) in [
                         ("↑", "上移", pos.checked_sub(1)),
                         ("↓", "下移", (pos + 1 < ids.len()).then_some(pos + 1)),
@@ -612,7 +617,9 @@ fn fields(ui: &mut Ui, e: Engine, d: &mut Design, existing: &[crate::model::Colu
                             Button::new(label).small().min_size(vec2(22., 22.)),
                         );
                         if response
-                            .on_hover_text(if needle.is_empty() {
+                            .on_hover_text(if e == Engine::PostgreSql && d.alter {
+                                "PostgreSQL 不支持直接调整已有字段的物理顺序"
+                            } else if needle.is_empty() {
                                 tip
                             } else {
                                 "先清空字段搜索再调整顺序"
@@ -630,7 +637,7 @@ fn fields(ui: &mut Ui, e: Engine, d: &mut Design, existing: &[crate::model::Colu
                     continue;
                 }
                 let i = row - n;
-                let auto_pk = e == Engine::MySql && !d.has_primary();
+                let auto_pk = (e.mysql() || e == Engine::Sqlite) && !d.has_primary();
                 let f = &mut d.fields[i];
                 ui.add(
                     TextEdit::singleline(&mut f.name)
@@ -662,7 +669,7 @@ fn fields(ui: &mut Ui, e: Engine, d: &mut Design, existing: &[crate::model::Colu
                     }
                 }
                 ui.add_enabled(!f.pk && !f.auto, Checkbox::without_text(&mut f.nullable));
-                if f.kind == Kind::LongText {
+                if !f.kind.indexable(e) {
                     f.pk = false;
                 }
                 let integer = matches!(f.kind, Kind::Int | Kind::BigInt);
@@ -671,7 +678,7 @@ fn fields(ui: &mut Ui, e: Engine, d: &mut Design, existing: &[crate::model::Colu
                 }
                 key_cells(
                     ui,
-                    f.kind != Kind::LongText,
+                    f.kind.indexable(e),
                     &mut f.pk,
                     &mut f.auto,
                     integer,
@@ -813,7 +820,7 @@ fn index_editor(
     (drop_key, reset)
 }
 
-fn indexes(ui: &mut Ui, d: &mut Design, existing: &[crate::model::Column]) {
+fn indexes(ui: &mut Ui, e: Engine, d: &mut Design, existing: &[crate::model::Column]) {
     if d.indexes.is_empty() && d.original_indexes.is_empty() {
         ui.weak("添加索引后，可以选择一个或多个字段。");
     }
@@ -825,7 +832,7 @@ fn indexes(ui: &mut Ui, d: &mut Design, existing: &[crate::model::Column]) {
         .chain(
             d.fields
                 .iter()
-                .filter(|f| f.kind != Kind::LongText)
+                .filter(|f| f.kind.indexable(e))
                 .map(|f| f.name.clone()),
         )
         .collect::<Vec<_>>();

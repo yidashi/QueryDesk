@@ -217,6 +217,29 @@ fn export_snapshot(grid: &Grid, indices: &[usize], path: PathBuf) -> Result<Repl
 const CONFLICT: &str = "未匹配唯一记录或原值已变化，请刷新后重试";
 const CHANGED: &str = "表结构已变化，请刷新后重试";
 
+// MariaDB reports SQL literals (including their surrounding quotes) instead
+// of the decoded values MySQL reports. Never substitute an expression as text.
+fn maria_default(
+    value: Option<String>,
+) -> std::result::Result<Option<String>, (String, anyhow::Error)> {
+    let Some(s) = value else { return Ok(None) };
+    if s.eq_ignore_ascii_case("NULL") {
+        return Ok(None);
+    }
+    if let Some(body) = s.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
+        let unquoted = body.replace("''", "'");
+        if unquoted.replace('\'', "''") == body && !body.contains('\\') {
+            return Ok(Some(unquoted));
+        }
+    } else if s.parse::<f64>().is_ok()
+        || s.to_ascii_lowercase().starts_with("current_timestamp")
+        || s.starts_with("b'")
+    {
+        return Ok(Some(s));
+    }
+    Err((s, anyhow::anyhow!("无法安全还原 MariaDB 表达式默认值")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

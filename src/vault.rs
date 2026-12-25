@@ -63,6 +63,11 @@ pub trait Store {
 }
 pub struct WindowsVault;
 
+// These integration tests write to the same Windows user's credential store.
+// Keep each write/read/delete sequence isolated from the other test cases.
+#[cfg(all(test, windows))]
+pub(crate) static TEST_STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(not(windows))]
 impl Store for WindowsVault {
     fn read(&self, _: &Profile) -> Result<Option<Zeroizing<String>>> {
@@ -294,6 +299,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn local_credential_lifecycle() -> Result<()> {
+        let _guard = TEST_STORE.lock().unwrap();
         let p = Profile {
             name: format!("QueryDesk-test-{:?}", std::time::SystemTime::now()),
             user: "synthetic".into(),

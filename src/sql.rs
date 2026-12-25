@@ -1,7 +1,7 @@
 mod completion;
 use crate::model::Engine;
 pub use completion::{Catalog, Completion};
-use eframe::egui::{Color32, FontId, Galley, TextFormat, Ui, text::LayoutJob};
+use egui::{Color32, FontId, Galley, TextFormat, Ui, text::LayoutJob};
 use std::sync::Arc;
 
 #[cfg(test)]

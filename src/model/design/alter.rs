@@ -8,6 +8,9 @@ pub struct Definition {
     // Set only by the MySQL BASE TABLE query. Column.base is a row-editing
     // capability (requires InnoDB); a DDL snapshot must not grant that capability.
     pub mysql_engine: Option<String>,
+    // SQLite permits NULL on legacy non-rowid primary keys unless NOT NULL
+    // was explicitly declared. Preserve this when copying or rebuilding.
+    pub sqlite_implicit_null: bool,
     pub size: String,
     pub modifier: String,
     pub display_width: Option<String>,
@@ -33,8 +36,48 @@ pub struct Revision {
 }
 pub fn types(e: Engine) -> &'static [&'static str] {
     match e {
-        Engine::MariaDb | Engine::Sqlite | Engine::PostgreSql => &[],
-        Engine::MySql => &[
+        Engine::Sqlite => &[
+            "integer",
+            "int",
+            "bigint",
+            "smallint",
+            "text",
+            "varchar",
+            "char",
+            "blob",
+            "real",
+            "numeric",
+            "decimal",
+            "date",
+            "datetime",
+            "timestamp",
+            "boolean",
+            "double",
+            "float",
+        ],
+        Engine::PostgreSql => &[
+            "smallint",
+            "integer",
+            "bigint",
+            "numeric",
+            "real",
+            "double precision",
+            "varchar",
+            "char",
+            "text",
+            "boolean",
+            "date",
+            "time",
+            "timestamp",
+            "timestamptz",
+            "json",
+            "jsonb",
+            "uuid",
+            "bytea",
+            "interval",
+            "inet",
+        ],
+        Engine::MySql | Engine::MariaDb => &[
             "varchar",
             "char",
             "text",
@@ -107,12 +150,16 @@ pub fn initial_size(kind: &str, e: Engine) -> &'static str {
 }
 pub fn has_size(kind: &str, e: Engine) -> bool {
     !initial_size(kind, e).is_empty()
-        || e == Engine::MySql && matches!(kind, "timestamp" | "datetime" | "time")
+        || e == Engine::PostgreSql && matches!(kind, "time" | "timestamp" | "timestamptz")
+        || e.mysql() && matches!(kind, "timestamp" | "datetime" | "time")
 }
-fn declaration(e: Engine, kind: &str, size: &str) -> Result<String> {
+pub(crate) fn declaration(e: Engine, kind: &str, size: &str) -> Result<String> {
     ensure!(types(e).contains(&kind), "不支持的字段类型");
-    let mysql = e == Engine::MySql;
+    let mysql = e.mysql();
     let size = size.trim();
+    if matches!(e, Engine::PostgreSql | Engine::Sqlite) && size.is_empty() {
+        return Ok(kind.to_ascii_uppercase());
+    }
     let n = size.parse::<u32>().ok();
     let valid = match kind {
         "decimal" | "numeric" => size.split_once(',').is_some_and(|(p, s)| {
@@ -132,6 +179,9 @@ fn declaration(e: Engine, kind: &str, size: &str) -> Result<String> {
                 || (!mysql
                     && matches!(kind, "varchar" | "nvarchar" | "varbinary")
                     && size.eq_ignore_ascii_case("max"))
+        }
+        "timestamp" | "timestamptz" | "time" if e == Engine::PostgreSql => {
+            n.is_some_and(|x| x <= 6)
         }
         "datetime2" | "datetimeoffset" | "time" if !mysql => n.is_some_and(|x| x <= 7),
         "datetime" | "time" | "timestamp" if mysql => size.is_empty() || n.is_some_and(|x| x <= 6),
@@ -192,7 +242,9 @@ impl DefaultValue {
             }
             Self::Literal(v) => {
                 ensure!(!v.contains('\0'), "默认值包含空字符");
-                if e == Engine::MySql {
+                if matches!(e, Engine::Sqlite | Engine::PostgreSql) {
+                    Ok(format!("'{}'", v.replace('\'', "''")))
+                } else if e.mysql() {
                     ensure!(
                         !matches!(
                             kind,
@@ -215,11 +267,16 @@ impl DefaultValue {
                 ensure!(
                     matches!(
                         kind,
-                        "timestamp" | "datetime" | "datetime2" | "smalldatetime" | "datetimeoffset"
+                        "timestamp"
+                            | "timestamptz"
+                            | "datetime"
+                            | "datetime2"
+                            | "smalldatetime"
+                            | "datetimeoffset"
                     ) || (e == Engine::SqlServer && kind == "date"),
                     "当前时间默认值需要日期时间类型"
                 );
-                if e == Engine::MySql && !size.trim().is_empty() {
+                if e.mysql() && !size.trim().is_empty() {
                     let n = size.trim().parse::<u8>()?;
                     ensure!(n <= 6, "时间精度无效");
                     Ok(format!("CURRENT_TIMESTAMP({n})"))
@@ -235,6 +292,7 @@ impl Definition {
         Self {
             column,
             mysql_engine: None,
+            sqlite_implicit_null: false,
             size: String::new(),
             modifier: String::new(),
             display_width: None,
@@ -260,10 +318,14 @@ impl Definition {
         }
     }
     pub fn auto(&self) -> bool {
-        self.extra.eq_ignore_ascii_case("auto_increment") || self.extra == "identity"
+        self.extra.eq_ignore_ascii_case("auto_increment")
+            || matches!(
+                self.extra.as_str(),
+                "identity" | "serial" | "identity always"
+            )
     }
     pub fn supports_layout(&self, e: Engine) -> bool {
-        if e == Engine::MySql {
+        if e.mysql() {
             return self.locked(e).is_none();
         }
         self.column.base
@@ -277,17 +339,17 @@ impl Definition {
         if e == Engine::SqlServer && self.column.pk {
             return Some("SQL Server 主键");
         }
-        if self.column.managed && !(e == Engine::MySql && self.auto()) {
+        if self.column.managed && !(e != Engine::SqlServer && self.auto()) {
             return Some(if self.auto() {
                 "标识列"
             } else {
                 "生成列"
             });
         }
-        if !(self.column.base || e == Engine::MySql && self.mysql_engine.is_some()) {
+        if !(self.column.base || e.mysql() && self.mysql_engine.is_some()) {
             return Some("未确认是基表");
         }
-        if e == Engine::MySql
+        if e.mysql()
             && self
                 .extra
                 .to_ascii_lowercase()
@@ -321,7 +383,7 @@ impl Definition {
         }
         if !self.modifier.is_empty() {
             ensure!(
-                e == Engine::MySql
+                e.mysql()
                     && matches!(
                         self.modifier.as_str(),
                         "unsigned" | "unsigned zerofill" | "zerofill"
@@ -341,7 +403,7 @@ impl Definition {
             }
         }
         sql.push_str(if f.nullable { " NULL" } else { " NOT NULL" });
-        if e == Engine::MySql {
+        if e.mysql() {
             let temporal = matches!(f.kind.as_str(), "timestamp" | "datetime");
             let extra = self.extra.to_ascii_lowercase();
             if !matches!(f.default, DefaultValue::Keep | DefaultValue::Absent) {
@@ -438,7 +500,7 @@ impl Design {
             );
             drop_default(&mut sql, old)?;
             let name = e.quote(&old.column.name);
-            sql.push(if e == Engine::MySql {
+            sql.push(if e.mysql() {
                 format!("DROP COLUMN {name}")
             } else {
                 format!("ALTER TABLE {table} DROP COLUMN {name};")
@@ -494,7 +556,7 @@ impl Design {
             let id = e.quote(from);
             // A default-only change should not rebuild the column or restate
             // unrelated attributes. MySQL temporal functions need MODIFY COLUMN.
-            if e == Engine::MySql
+            if e.mysql()
                 && !moved
                 && f.auto == old.auto()
                 && !matches!(
@@ -518,10 +580,22 @@ impl Design {
                 sql.push(format!("ALTER COLUMN {id} {action}"));
                 continue;
             }
+            if e == Engine::Sqlite {
+                ensure!(rename && !self.rebuild(e), "此操作需要重建表");
+                sql.push(format!(
+                    "ALTER TABLE {table} RENAME COLUMN {id} TO {};",
+                    e.quote(&f.name)
+                ));
+                continue;
+            }
+            if e == Engine::PostgreSql {
+                sql.extend(self.postgres_changes(old, f)?);
+                continue;
+            }
             let ty = old
                 .attributes(e, f)
                 .with_context(|| format!("字段 {from} 的定义无效"))?;
-            if e == Engine::MySql {
+            if e.mysql() {
                 let op = if rename {
                     format!("CHANGE COLUMN {id} {}", e.quote(&f.name))
                 } else {

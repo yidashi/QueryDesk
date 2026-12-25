@@ -1,6 +1,6 @@
 use super::{Engine, KEYWORDS, Kind, token};
 use crate::model::{Column, Table};
-use eframe::egui::*;
+use egui::*;
 use std::{collections::HashMap, ops::Range};
 
 #[derive(Default, Clone, Copy)]

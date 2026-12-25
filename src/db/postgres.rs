@@ -32,7 +32,14 @@ impl ToSql for Param {
     tokio_postgres::types::to_sql_checked!();
 }
 
-pub(super) async fn run(p: Profile, job: Query) -> Result<Reply> {
+mod structure;
+pub(super) use structure::{copy, structure};
+struct Session {
+    client: tokio_postgres::Client,
+    _guard: tokio_util::task::AbortOnDropHandle<std::result::Result<(), tokio_postgres::Error>>,
+    _tunnel: Option<ssh::Tunnel>,
+}
+async fn connect(p: Profile) -> Result<Session> {
     let tunnel = ssh::open(&p).await?;
     let mut cfg = Config::new();
     cfg.host(&p.host)
@@ -50,7 +57,7 @@ pub(super) async fn run(p: Profile, job: Query) -> Result<Reply> {
     } else {
         cfg.port(p.port);
     }
-    let (mut client, task) = if p.insecure {
+    let (client, task) = if p.insecure {
         let (c, conn) = cfg.ssl_mode(SslMode::Disable).connect(NoTls).await?;
         (c, tokio::spawn(conn))
     } else {
@@ -71,6 +78,15 @@ pub(super) async fn run(p: Profile, job: Query) -> Result<Reply> {
         (c, tokio::spawn(conn))
     };
     let _guard = tokio_util::task::AbortOnDropHandle::new(task);
+    Ok(Session {
+        client,
+        _guard,
+        _tunnel: tunnel,
+    })
+}
+pub(super) async fn run(p: Profile, job: Query) -> Result<Reply> {
+    let mut session = connect(p).await?;
+    let client = &mut session.client;
     match job {
         Query::Test => Ok(Reply::Message("连接成功".into())),
         Query::Databases => {
@@ -95,7 +111,7 @@ pub(super) async fn run(p: Profile, job: Query) -> Result<Reply> {
             }
             Ok(Reply::Tables(list))
         }
-        Query::Columns(t) => Ok(Reply::Columns(columns(&client, &t).await?)),
+        Query::Columns(t) => Ok(Reply::Columns(columns(client, &t).await?)),
         Query::Stream(sql, mut out, args) => {
             if args.is_empty() {
                 let stream = client.simple_query_raw(&sql).await?;

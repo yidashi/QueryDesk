@@ -1,4 +1,4 @@
-param([Parameter(Mandatory = $true)][string]$Exe)
+param([Parameter(Mandatory = $true)][string]$Exe, [switch]$Software)
 $ErrorActionPreference = "Stop"
 
 # IsZoomed alone can be true even after a DPI resize overwrote the maximized bounds.
@@ -48,6 +48,7 @@ public static class QWindow {
 $exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 $startInfo = [Diagnostics.ProcessStartInfo]::new($exe)
 $startInfo.UseShellExecute = $false
+if ($Software) { $startInfo.Arguments = "--software" }
 $startInfo.WorkingDirectory = Split-Path -Parent $exe
 $process = [Diagnostics.Process]::Start($startInfo)
 try {
@@ -55,6 +56,15 @@ try {
     $process.Refresh()
     $handle = $process.MainWindowHandle
     if (!$handle.ToInt64() -or !$process.Responding) { throw "No responsive window" }
+    if ($Software -and ($process.MainWindowTitle -notmatch 'WARP' -or !($process.Modules.ModuleName -contains 'd3d10warp.dll'))) {
+        throw "WARP was not loaded"
+    }
+    $log = Join-Path $env:LOCALAPPDATA 'QueryDesk\startup.log'
+    $driver = if ($Software) { "Warp" } else { "(Hardware|Warp)" }
+    if (!(Select-String -LiteralPath $log -Pattern "pid=$($process.Id) frame presented $driver$" -Quiet)) {
+        throw "No successful first frame recorded"
+    }
+    Write-Host $process.MainWindowTitle
     $style = [QWindow]::GetWindowLongW($handle, -16)
     $caption = ($style -band 0x00c00000) -eq 0x00c00000
     $resizable = ($style -band 0x00040000) -ne 0

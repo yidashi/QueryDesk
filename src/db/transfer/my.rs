@@ -92,7 +92,7 @@ fn timestamp(s: &str) -> bool {
             .and_then(|s| s.strip_suffix(')'))
             .is_some_and(|n| matches!(n, "0" | "1" | "2" | "3" | "4" | "5" | "6"))
 }
-fn column(row: Row) -> Result<(String, String)> {
+fn column(row: Row, maria: bool) -> Result<(String, String)> {
     type Attrs = (
         String,
         String,
@@ -106,6 +106,11 @@ fn column(row: Row) -> Result<(String, String)> {
     );
     let (name, kind, full, nullable, default, extra, charset, collation, comment): Attrs =
         from_row_opt(row)?;
+    let default = if maria {
+        maria_default(default).map_err(|(_, err)| err)?
+    } else {
+        default
+    };
     let id = E.quote(&name);
     let mut def = format!("{id} {}", field_type(&kind, &full)?);
     if let (Some(cs), Some(coll)) = (charset, collation) {
@@ -151,7 +156,7 @@ fn column(row: Row) -> Result<(String, String)> {
     }
     Ok((id, def))
 }
-async fn structure(c: &mut Conn, table: &Table) -> Result<(String, String, usize)> {
+async fn structure(c: &mut Conn, table: &Table, maria: bool) -> Result<(String, String, usize)> {
     let table_info: Option<(String, String, String)> = c
         .exec_first(
             "SELECT ENGINE,TABLE_COLLATION,TABLE_COMMENT FROM information_schema.tables
@@ -166,8 +171,10 @@ async fn structure(c: &mut Conn, table: &Table) -> Result<(String, String, usize
     );
     let rows:Vec<Row>=c.exec("SELECT COLUMN_NAME,DATA_TYPE,COLUMN_TYPE,IS_NULLABLE,COLUMN_DEFAULT,EXTRA,CHARACTER_SET_NAME,COLLATION_NAME,COLUMN_COMMENT
          FROM information_schema.columns WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? ORDER BY ORDINAL_POSITION",(&table.name,)).await?;
-    let (names, mut defs): (Vec<_>, Vec<_>) =
-        rows.into_iter().map(column).collect::<Result<_>>()?;
+    let (names, mut defs): (Vec<_>, Vec<_>) = rows
+        .into_iter()
+        .map(|r| column(r, maria))
+        .collect::<Result<_>>()?;
     ensure!(!names.is_empty(), "未读取到源字段");
     let rows:Vec<Row>=c.exec("SELECT INDEX_NAME,NON_UNIQUE,COLUMN_NAME,SUB_PART,COLLATION,INDEX_TYPE
         FROM information_schema.statistics WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? ORDER BY INDEX_NAME,SEQ_IN_INDEX",(&table.name,)).await?;
@@ -215,6 +222,7 @@ async fn structure(c: &mut Conn, table: &Table) -> Result<(String, String, usize
     Ok((ddl, names.join(", "), names.len()))
 }
 pub(super) async fn copy(source: Profile, t: &Transfer) -> Result<()> {
+    let maria = source.engine == Engine::MariaDb;
     let (mut src, _src_tunnel) = mysql::connect(source).await.context("源连接失败")?;
     let (mut dst, _dst_tunnel) = mysql::connect(t.target.clone())
         .await
@@ -229,7 +237,7 @@ pub(super) async fn copy(source: Profile, t: &Transfer) -> Result<()> {
     src.query_drop("START TRANSACTION READ ONLY").await?;
     src.query_drop(format!("SELECT 1 FROM {from} LIMIT 0"))
         .await?;
-    let (definition, columns, count) = structure(&mut src, &t.from).await?;
+    let (definition, columns, count) = structure(&mut src, &t.from, maria).await?;
     t.progress.check()?;
     // DDL implicitly commits in MySQL. Publish only after all rows have been checked.
     let unique: String = dst

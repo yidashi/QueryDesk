@@ -7,16 +7,16 @@ use mysql_async::{Conn, Row, from_row_opt, prelude::Queryable};
 pub(super) async fn run(p: Profile, t: Table, apply: Option<Design>) -> Result<Reply> {
     ensure!(!t.view && !p.database.is_empty(), "请选择数据库中的基表");
     let (defs, indexes) = match p.engine {
-        Engine::MariaDb | Engine::Sqlite | Engine::PostgreSql => {
-            anyhow::bail!("此类型请使用 SQL 修改表结构")
-        }
-        Engine::MySql => {
+        Engine::Sqlite => return sqlite::structure(p, t, apply).await,
+        Engine::PostgreSql => return postgres::structure(p, t, apply).await,
+        Engine::MySql | Engine::MariaDb => {
+            let engine = p.engine;
             ensure!(p.database == t.schema, "当前数据库与目标不一致");
             let (mut c, _tunnel) = mysql::connect(p).await?;
-            let defs = mysql_structure(&mut c, &t).await?;
+            let defs = mysql_structure(&mut c, &t, engine).await?;
             if let Some(d) = apply {
-                let steps = d.checked_steps(Engine::MySql, &defs.0, &defs.1)?;
-                ensure!(steps.len() == 1, "MySQL 表设计需要单条 ALTER TABLE 语句");
+                let steps = d.checked_steps(engine, &defs.0, &defs.1)?;
+                ensure!(steps.len() == 1, "此表设计需要单条 ALTER TABLE 语句");
                 for (&i, edit) in &d.edits {
                     let old = &d.original[i];
                     if edit.auto && !old.auto() {
@@ -35,7 +35,7 @@ pub(super) async fn run(p: Profile, t: Table, apply: Option<Design>) -> Result<R
                 }
                 c.query_drop("SET SESSION sql_mode=CONCAT_WS(',',NULLIF(@@SESSION.sql_mode,''),'STRICT_ALL_TABLES','NO_AUTO_VALUE_ON_ZERO')").await?;
                 c.query_drop(&steps[0]).await?;
-                mysql_structure(&mut c, &t)
+                mysql_structure(&mut c, &t, engine)
                     .await
                     .context("修改已执行，刷新失败。请重新打开设计器，不要重复提交")?
             } else {
@@ -102,7 +102,11 @@ async fn ms_apply(
     Ok(result)
 }
 
-async fn mysql_structure(c: &mut Conn, t: &Table) -> Result<(Vec<Definition>, Vec<StoredIndex>)> {
+async fn mysql_structure(
+    c: &mut Conn,
+    t: &Table,
+    db: Engine,
+) -> Result<(Vec<Definition>, Vec<StoredIndex>)> {
     let rows:Vec<Row>=c.exec(
         "SELECT c.COLUMN_NAME,c.DATA_TYPE,c.COLUMN_TYPE,c.IS_NULLABLE,c.COLUMN_DEFAULT,c.EXTRA,
             c.CHARACTER_SET_NAME,c.COLLATION_NAME,c.COLUMN_COMMENT,COALESCE(k.CONSTRAINT_NAME,''),t.ENGINE
@@ -167,7 +171,17 @@ async fn mysql_structure(c: &mut Conn, t: &Table) -> Result<(Vec<Definition>, Ve
         }
         d.mysql_engine = Some(engine);
         d.modifier = flags.into();
-        d.default = default;
+        d.default = if db == Engine::MariaDb {
+            match maria_default(default) {
+                Ok(v) => v,
+                Err((raw, _)) => {
+                    d.special = true;
+                    Some(raw)
+                }
+            }
+        } else {
+            default
+        };
         d.comment = comment;
         d.extra = extra;
         d.charset = charset;

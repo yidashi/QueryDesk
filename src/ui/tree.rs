@@ -842,7 +842,7 @@ impl Browser {
             let n = Node::Database(p.name.clone(), db.clone());
             if let Some(r) = self.row(ui, &n, 2, db, None, action) {
                 r.context_menu(|ui| {
-                    if p.engine.supports_design_and_copy() && ui.button("新建表…").clicked() {
+                    if ui.button("新建表…").clicked() {
                         *action = Some(Action::Tree(n.clone(), Intent::Design));
                         ui.close_menu();
                     }
@@ -875,8 +875,7 @@ impl Browser {
                 );
                 if !view && let Some(r) = folder_row {
                     r.context_menu(|ui| {
-                        if p.engine.supports_design_and_copy() && ui.button("新建表…").clicked()
-                        {
+                        if ui.button("新建表…").clicked() {
                             *action = Some(Action::Tree(folder.clone(), Intent::Design));
                             ui.close_menu();
                         }
@@ -901,10 +900,7 @@ impl Browser {
                                 *action = Some(Action::Tree(key.clone(), Intent::Open));
                                 ui.close_menu()
                             }
-                            if p.engine.supports_design_and_copy()
-                                && !view
-                                && ui.button("设计表…").clicked()
-                            {
+                            if !view && ui.button("设计表…").clicked() {
                                 *action = Some(Action::Tree(key.clone(), Intent::Design));
                                 ui.close_menu();
                             }

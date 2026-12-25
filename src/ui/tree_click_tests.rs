@@ -982,5 +982,5 @@ fn sqlite_opens_main_and_shows_tables_without_a_password_dialog() {
     }
     assert!(w.app.form.is_none());
     assert!(w.object("customers").is_some());
-    assert!(w.object("＋ 新建表").is_none());
+    assert!(w.object("＋ 新建表").is_some());
 }

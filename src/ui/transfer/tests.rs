@@ -302,3 +302,106 @@ fn large_batch_keeps_actions_on_screen_and_only_renders_visible_rows() {
     }
     assert_eq!(w.pending, 0);
 }
+
+#[test]
+fn new_engines_plan_multiple_tables_and_handle_schema_and_name_limits() {
+    for engine in [Engine::Sqlite, Engine::MariaDb, Engine::PostgreSql] {
+        let p = Profile {
+            engine,
+            host: "source".into(),
+            database: if engine == Engine::Sqlite {
+                "main"
+            } else {
+                "warehouse"
+            }
+            .into(),
+            ..Default::default()
+        };
+        let mut target = p.clone();
+        target.host = "dest".into();
+        if engine != Engine::Sqlite {
+            target.database = "archive".into();
+        }
+        let schema = if engine == Engine::PostgreSql {
+            "sales"
+        } else {
+            &p.database
+        };
+        let tables = ["客".repeat(21), "payments".into()].map(|name| Table {
+            name,
+            schema: schema.into(),
+            view: false,
+        });
+        let mut existing = tables[0].clone();
+        if engine == Engine::MariaDb {
+            existing.schema = "archive".into();
+        }
+        let plan = CopyDialog::new(p, target, &tables, &[existing.clone()]);
+        assert!(plan.valid());
+        assert_eq!(plan.items[1].to.schema, existing.schema);
+        assert!(plan.items[0].to.name.ends_with("_copy"));
+        if engine == Engine::PostgreSql {
+            assert!(plan.items[0].to.name.len() <= 63);
+        }
+    }
+}
+
+#[test]
+fn sqlite_batch_copies_two_tables_then_refreshes_target() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let profile = |name: &str| {
+        let path = dir.path().join(name);
+        let db = rusqlite::Connection::open(&path).unwrap();
+        let p = Profile {
+            name: name.into(),
+            engine: Engine::Sqlite,
+            database: "main".into(),
+            host: path.display().to_string(),
+            ..Default::default()
+        };
+        (p, db)
+    };
+    let (src, from) = profile("源.db");
+    let (dst, to) = profile("目标.db");
+    from.execute_batch("CREATE TABLE a(id INTEGER PRIMARY KEY); INSERT INTO a VALUES (1),(2); CREATE TABLE b(msg TEXT); INSERT INTO b VALUES ('测试');")?;
+    let tables = ["a", "b"].map(|s| Table {
+        schema: "main".into(),
+        name: s.into(),
+        view: false,
+    });
+    let mut d = CopyDialog::new(src, dst.clone(), &tables, &[]);
+    let mut w = Worker::default();
+    let mut b = Browser::default();
+    let ctx = Context::default();
+    b.sessions.insert(
+        dst.name.clone(),
+        tree::Server {
+            profile: dst.clone(),
+            databases: Some(vec!["main".into()]),
+            ..Default::default()
+        },
+    );
+    d.start(&mut w, &ctx);
+    let start = std::time::Instant::now();
+    while w.pending > 0 {
+        assert!(start.elapsed().as_secs() < 20);
+        if let Some(r) = w.poll() {
+            if b.expects(r.id) {
+                b.receive(r, &mut w, &ctx);
+            } else {
+                d.receive(r, &mut b, &mut w, &ctx);
+            }
+        } else {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    assert_eq!(d.phase, Phase::Finished, "{}", d.error);
+    assert_eq!(d.items[0].rows, Some(2));
+    assert_eq!(d.items[1].rows, Some(1));
+    assert_eq!(
+        to.query_row("SELECT msg FROM b", [], |r| r.get::<_, String>(0))?,
+        "测试"
+    );
+    assert_eq!(b.sessions[&dst.name].tables["main"].as_slice().len(), 2);
+    Ok(())
+}

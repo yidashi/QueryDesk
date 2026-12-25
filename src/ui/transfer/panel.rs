@@ -20,7 +20,7 @@ fn input(ui: &mut Ui, value: &mut String, w: f32) -> bool {
 }
 impl CopyDialog {
     fn list(&mut self, ui: &mut Ui, edit: bool, height: f32) {
-        let ms = self.target.engine == Engine::SqlServer;
+        let ms = self.target.engine.has_schemas();
         let schema = if ms { 103. } else { 0. };
         let width = ui.available_width();
         let src = width * 0.30;
