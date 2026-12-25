@@ -12,7 +12,7 @@ test ! -e "$app"
 mkdir -p "$stage/QueryDesk.app/Contents/"{MacOS,Resources}
 contents="$stage/QueryDesk.app/Contents"
 install -m 755 target/release/querydesk "$contents/MacOS/querydesk"
-lipo -verify_arch "$arch" "$contents/MacOS/querydesk"
+lipo "$contents/MacOS/querydesk" -verify_arch "$arch"
 cp LICENSE NOTICE "$contents/Resources/"
 cat >"$contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

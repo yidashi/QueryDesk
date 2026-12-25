@@ -24,7 +24,8 @@ jobs:
           rustup toolchain install 1.94.1 --profile minimal
           rustup override set 1.94.1
           rustc -vV
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - id: cached
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry
@@ -32,10 +33,15 @@ jobs:
           key: macos-${{ runner.arch }}-1.94.1-${{ hashFiles('Cargo.lock') }}
       - name: Build
         run: cargo build --locked --release
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.cached.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            target/release
+          key: macos-${{ runner.arch }}-1.94.1-${{ hashFiles('Cargo.lock') }}
       - name: Package and validate disk image
         run: bash packaging/macos.sh
-      - name: Run tests
-        run: cargo test --locked --release
       - name: Launch packaged app
         run: |
           dist/QueryDesk.app/Contents/MacOS/querydesk &
@@ -51,3 +57,5 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Run tests
+        run: cargo test --locked --release
