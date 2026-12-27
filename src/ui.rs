@@ -724,8 +724,9 @@ impl App {
                 self.tabs.open_table(b.p.clone(), t, &mut self.w, ctx)
             }
             Action::Query(t) => {
+                let from_browser = self.objects || self.tabs.is_empty() || b.object_focus;
                 let (p, table) = if t.is_none()
-                    && (self.objects || self.tabs.is_empty())
+                    && from_browser
                     && let Some(Node::Server(name)) = &b.selected
                 {
                     if let Some(server) = b.sessions.get(name).filter(|s| s.databases.is_some()) {
@@ -741,8 +742,18 @@ impl App {
                         }
                         return;
                     }
-                } else if t.is_some() || self.objects || self.tabs.is_empty() {
-                    (b.p.clone(), t)
+                } else if t.is_some() || from_browser {
+                    let table = t.or_else(|| match &b.selected {
+                        Some(Node::Table(_, _, table))
+                            if b.has_object_list()
+                                && table.view == b.view
+                                && b.tables().contains(table) =>
+                        {
+                            Some(table.clone())
+                        }
+                        _ => None,
+                    });
+                    (b.p.clone(), table)
                 } else {
                     self.tabs
                         .active()
@@ -756,6 +767,7 @@ impl App {
                 let sql = table
                     .map(|t| format!("SELECT * FROM {};", t.sql(p.engine)))
                     .unwrap_or_default();
+                b.object_focus = false;
                 self.objects = false;
                 self.tabs.open_query(p, sql)
             }
@@ -827,6 +839,7 @@ impl App {
             }
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F8)) {
                 self.objects = !self.objects;
+                self.browser.object_focus = false;
             }
             if (self.objects || self.tabs.is_empty())
                 && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F5))
@@ -929,8 +942,10 @@ impl App {
                 }
                 ui.separator();
             }
-            if self.browser.has_object_list() || !self.tabs.is_empty() {
-                self.tabs.bar(ui, &mut self.objects, shortcuts);
+            if (self.browser.has_object_list() || !self.tabs.is_empty())
+                && self.tabs.bar(ui, &mut self.objects, shortcuts)
+            {
+                self.browser.object_focus = false;
             }
             if self.objects || self.tabs.is_empty() {
                 self.home(ui, &mut a, shortcuts)

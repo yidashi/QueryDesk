@@ -4,19 +4,19 @@
 
 QueryDesk is a desktop client for MySQL, SQL Server, PostgreSQL, SQLite, and MariaDB built with Rust and egui. Browse tables, run SQL, edit schemas, and copy selected tables between databases in one window.
 
-**0.20.2** · Windows x64 / macOS · Simplified Chinese interface · [Apache-2.0](LICENSE)
+**0.20.4** · Windows x64 / macOS · Simplified Chinese interface · [Apache-2.0](LICENSE)
 
 ## Download
 
-**Upgrading to 0.20.2?** In 0.20.0 or 0.20.1, open **帮助 → 检查更新** (Help → Check for updates). In 0.19.2 or earlier, save your work, quit QueryDesk and install this release manually.
+**Upgrading to 0.20.4?** In earlier 0.20.x versions, open **帮助 → 检查更新** (Help → Check for updates). In 0.19.2 or earlier, save your work, quit QueryDesk and install this release manually.
 
 | Platform | Installer | How to start |
 | --- | --- | --- |
-| Windows x64 | [Setup](https://github.com/yidashi/QueryDesk/releases/download/v0.20.2/QueryDesk-0.20.2-Windows-x64-Setup.exe) · [Portable ZIP](https://github.com/yidashi/QueryDesk/releases/download/v0.20.2/QueryDesk-0.20.2-Windows-x64-Portable.zip) | Run the installer or extract the ZIP and start `QueryDesk.exe`. |
-| Mac with Apple silicon | [ARM64 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.20.2/QueryDesk-0.20.2-macOS-arm64.dmg) | Open the disk image and drag QueryDesk to Applications. |
-| Mac with Intel processor | [Intel DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.20.2/QueryDesk-0.20.2-macOS-x86_64.dmg) | Open the disk image and drag QueryDesk to Applications. |
+| Windows x64 | [Setup](https://github.com/yidashi/QueryDesk/releases/download/v0.20.4/QueryDesk-0.20.4-Windows-x64-Setup.exe) · [Portable ZIP](https://github.com/yidashi/QueryDesk/releases/download/v0.20.4/QueryDesk-0.20.4-Windows-x64-Portable.zip) | Run the installer or extract the ZIP and start `QueryDesk.exe`. |
+| Mac with Apple silicon | [ARM64 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.20.4/QueryDesk-0.20.4-macOS-arm64.dmg) | Open the disk image and drag QueryDesk to Applications. |
+| Mac with Intel processor | [Intel DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.20.4/QueryDesk-0.20.4-macOS-x86_64.dmg) | Open the disk image and drag QueryDesk to Applications. |
 
-[Release notes](https://github.com/yidashi/QueryDesk/releases/tag/v0.20.2) · [SHA-256 checksums](https://github.com/yidashi/QueryDesk/releases/download/v0.20.2/SHA256SUMS.txt) · Windows builds are unsigned. Mac apps are ad hoc signed and have not been notarized by Apple. Persistent password storage is available only on Windows.
+[Release notes](https://github.com/yidashi/QueryDesk/releases/tag/v0.20.4) · [SHA-256 checksums](https://github.com/yidashi/QueryDesk/releases/download/v0.20.4/SHA256SUMS.txt) · Windows builds are unsigned. Mac apps are ad hoc signed and have not been notarized by Apple. Persistent password storage is available only on Windows.
 
 ### Check for updates
 
@@ -70,6 +70,7 @@ Both screenshots use sample data.
 | Manage connections | Group connections by environment. Connect directly or through SSH. On Windows, you can save passwords in Credential Manager. |
 | Find records | Sort by column, combine filters, or press `Ctrl+F` to search the current page. |
 | Edit data | Double-click an editable cell and review the old and new values before applying a change. The grid also supports row inserts, deletes, and conflict checks. |
+| Copy SQL | In a table, Shift-click row numbers for a range or Ctrl-click (⌘ on Mac) for individual rows. Right-click to copy one INSERT or UPDATE per row. Updates use the primary key. |
 | Design tables | Right-click a table and choose **设计表** (Design table). Find columns, change defaults, manage primary keys and indexes, and preview SQL before applying changes. |
 | Export CSV | Save the current preview or read the entire table again. Exporting all query results reruns the SQL. |
 | Navigate tabs | `Ctrl+Tab` moves to the next tab. `Ctrl+W` closes the current document. `F8` switches between Objects and the last active document. |

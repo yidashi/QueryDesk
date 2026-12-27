@@ -173,7 +173,11 @@ impl Output {
                     self.grid.more = true;
                     return Ok(());
                 }
-                row.push(Cell { value, truncated });
+                row.push(Cell {
+                    value,
+                    truncated,
+                    sqlite_type: None,
+                });
             }
             self.grid.rows.push(row);
         }
@@ -254,7 +258,7 @@ mod tests {
                 vec![Cell::default()],
                 vec![Cell {
                     value: Some("中,文".into()),
-                    truncated: false,
+                    ..Default::default()
                 }],
             ],
             ..Default::default()

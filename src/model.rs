@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 mod browse;
+mod row_sql;
+pub use row_sql::RowSql;
 mod transfer;
 pub use browse::*;
 pub use transfer::*;
@@ -220,6 +222,8 @@ pub struct Column {
 pub struct Cell {
     pub value: Option<String>,
     pub truncated: bool,
+    // SQLite values can have a different storage class from their declared type.
+    pub sqlite_type: Option<rusqlite::types::Type>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -446,7 +450,7 @@ mod tests {
             row: ["1", "2", "old"]
                 .map(|s| Cell {
                     value: Some(s.into()),
-                    truncated: false,
+                    ..Default::default()
                 })
                 .into(),
             index: 2,

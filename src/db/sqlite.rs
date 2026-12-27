@@ -35,7 +35,15 @@ pub(super) async fn run(p: Profile, job: Query) -> Result<Reply> {
                     }
                     out.headers(stmt.column_names().into_iter().map(String::from).collect())?;
                     let mut rows=stmt.query(params_from_iter(&args))?;
-                    while let Some(r)=rows.next()? {out.row(decode(r)?)?;}
+                    while let Some(r)=rows.next()? {
+                        let index = out.grid.rows.len();
+                        out.row(decode(r)?)?;
+                        if out.page && let Some(row) = out.grid.rows.get_mut(index) {
+                            for (i, cell) in row.iter_mut().enumerate() {
+                                cell.sqlite_type = Some(r.get_ref(i)?.data_type());
+                            }
+                        }
+                    }
                 }
                 out.grid.affected=db.total_changes()-before;
                 out.finish()

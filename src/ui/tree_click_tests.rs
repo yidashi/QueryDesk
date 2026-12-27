@@ -984,3 +984,68 @@ fn sqlite_opens_main_and_shows_tables_without_a_password_dialog() {
     assert!(w.object("customers").is_some());
     assert!(w.object("＋ 新建表").is_some());
 }
+
+#[test]
+fn query_shortcut_uses_selected_object_without_running_it() {
+    let mut w = many_tables();
+    w.click_object("orders", Modifiers::NONE);
+    w.press(Key::Q, Modifiers::COMMAND);
+    assert!(
+        w.object("SELECT * FROM `sales`.`orders`;").is_some(),
+        "{:?}",
+        w.objects
+    );
+    assert_eq!(w.app.tabs.active().unwrap().0.database, "sales");
+    assert_eq!(w.app.w.pending, 0);
+    // Focus has moved to the editor. Another new query should start empty.
+    w.press(Key::Q, Modifiers::COMMAND);
+    assert!(w.object("在此输入 SQL，按 Ctrl+R 运行").is_some());
+}
+
+#[test]
+fn query_shortcut_in_tree_uses_focused_table_over_old_query_tab() {
+    let mut w = many_tables();
+    w.app.tabs.open_query(
+        Profile {
+            name: "Server-B".into(),
+            database: "archive".into(),
+            ..Default::default()
+        },
+        "SELECT 1".into(),
+    );
+    w.app.objects = false;
+    w.frame(vec![]);
+    w.click("payments", false);
+    w.press(Key::Q, Modifiers::COMMAND);
+    assert_eq!(w.app.tabs.active().unwrap().0.name, "Server-A");
+    assert!(w.object("SELECT * FROM `sales`.`payments`;").is_some());
+    assert_eq!(w.app.w.pending, 0);
+}
+
+#[test]
+fn query_shortcut_quotes_selected_sql_server_view_like_context_menu() {
+    let mut w = many_tables();
+    let profile = &mut w.app.browser.sessions.get_mut("Server-A").unwrap().profile;
+    profile.engine = Engine::SqlServer;
+    w.app.browser.p.engine = Engine::SqlServer;
+    w.click("视图", true);
+    w.click("sales.order_report", false);
+    w.press(Key::Q, Modifiers::COMMAND);
+    assert!(w.object("SELECT * FROM [sales].[order_report];").is_some());
+    assert_eq!(w.app.w.pending, 0);
+}
+
+#[test]
+fn query_shortcut_after_keyboard_tab_switch_uses_active_table() {
+    let mut w = many_tables();
+    w.app.w.pending = 4; // Offline tab.
+    let t = w.app.browser.tables()[0].clone();
+    w.app.action(Action::Open(t), &w.ctx);
+    w.frame(vec![]);
+    w.press(Key::F8, Modifiers::NONE);
+    w.click_object("payments", Modifiers::NONE);
+    w.press(Key::Tab, Modifiers::COMMAND);
+    assert!(!w.app.objects);
+    w.press(Key::Q, Modifiers::COMMAND);
+    assert!(w.object("SELECT * FROM `sales`.`orders`;").is_some());
+}

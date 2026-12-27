@@ -18,7 +18,7 @@ impl Sheet {
             r.into_iter()
                 .map(|s| Cell {
                     value: Some(s.into()),
-                    truncated: false,
+                    ..Default::default()
                 })
                 .collect()
         })
@@ -306,7 +306,7 @@ fn keyboard_reveals_far_corner_and_keeps_row_number_visible() {
             (0..25)
                 .map(|c| Cell {
                     value: Some(format!("r{r}:{c}")),
-                    truncated: false,
+                    ..Default::default()
                 })
                 .collect()
         })
@@ -367,7 +367,7 @@ fn wide_sheet() -> Sheet {
             (0..20)
                 .map(|j| Cell {
                     value: Some(format!("row{i}_{j}")),
-                    truncated: false,
+                    ..Default::default()
                 })
                 .collect()
         })
@@ -547,4 +547,145 @@ fn long_value_stays_inside_its_column_but_copies_in_full() {
     assert!(text.galley.elided && text.galley.size().x <= 74. - 14.);
     s.tab.pick((0, 1), false);
     assert_eq!(s.copy(), full);
+}
+
+fn sql_sheet() -> Sheet {
+    let mut s = Sheet::new();
+    s.tab.table = Some(Table {
+        schema: "sales".into(),
+        name: "orders".into(),
+        view: false,
+    });
+    s.tab.columns = ["id", "label", "total"]
+        .into_iter()
+        .map(|name| crate::model::Column {
+            name: name.into(),
+            kind: if name == "label" { "varchar" } else { "int" }.into(),
+            pk: name == "id",
+            base: true,
+            editable: false,
+            managed: false,
+            nullable: false,
+            comment: None,
+        })
+        .collect();
+    s.frame(vec![], Modifiers::NONE);
+    s
+}
+
+impl Sheet {
+    fn copy_menu(&mut self, target: &str, menu: &str) -> Option<String> {
+        let pos = self.point(target);
+        self.frame(vec![Event::PointerMoved(pos)], Modifiers::NONE);
+        for pressed in [true, false] {
+            self.frame(
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Secondary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+                Modifiers::NONE,
+            );
+        }
+        self.frame(vec![], Modifiers::NONE);
+        let pos = self.point(menu);
+        self.frame(vec![Event::PointerMoved(pos)], Modifiers::NONE);
+        let mut copied = None;
+        for pressed in [true, false] {
+            copied = self
+                .frame(
+                    vec![Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    }],
+                    Modifiers::NONE,
+                )
+                .or(copied);
+        }
+        self.frame(vec![], Modifiers::NONE);
+        assert_eq!(self.worker.pending, 0);
+        copied
+    }
+}
+
+#[test]
+fn copy_sql_from_row_number_and_cell_uses_filtered_source_row() {
+    let mut s = sql_sheet();
+    s.click("3", Modifiers::NONE);
+    for (target, menu, sql) in [
+        (
+            "3",
+            "复制为 INSERT",
+            "INSERT INTO `sales`.`orders` (`id`, `label`, `total`) VALUES (13, 'keep last', 300);",
+        ),
+        (
+            "keep first",
+            "复制为 UPDATE",
+            "UPDATE `sales`.`orders` SET `label` = 'keep first', `total` = 100 WHERE `id` = 11;",
+        ),
+    ] {
+        assert_eq!(s.copy_menu(target, menu).as_deref(), Some(sql));
+    }
+}
+
+#[test]
+fn copy_sql_shift_selected_rows_keeps_selection_on_gutter_right_click() {
+    let mut s = sql_sheet();
+    s.click("3", Modifiers::NONE);
+    s.click("1", Modifiers::SHIFT);
+    assert_eq!(
+        s.copy_menu("3", "复制为 INSERT（2 行）").unwrap(),
+        concat!(
+            "INSERT INTO `sales`.`orders` (`id`, `label`, `total`) VALUES (11, 'keep first', 100);\r\n",
+            "INSERT INTO `sales`.`orders` (`id`, `label`, `total`) VALUES (13, 'keep last', 300);"
+        )
+    );
+    assert_eq!(s.tab.single_row(), None);
+}
+
+#[test]
+fn copy_sql_reverse_drag_uses_full_rows_and_individual_keys() {
+    let mut s = sql_sheet();
+    s.drag(s.point("keep last"), s.point("keep first"), Modifiers::NONE);
+    assert_eq!(
+        s.copy_menu("keep first", "复制为 UPDATE（2 行）").unwrap(),
+        concat!(
+            "UPDATE `sales`.`orders` SET `label` = 'keep first', `total` = 100 WHERE `id` = 11;\r\n",
+            "UPDATE `sales`.`orders` SET `label` = 'keep last', `total` = 300 WHERE `id` = 13;"
+        )
+    );
+}
+
+#[test]
+fn copy_sql_select_all_rejects_incomplete_batch_without_copying() {
+    let mut s = sql_sheet();
+    std::sync::Arc::make_mut(s.tab.grid.as_mut().unwrap()).rows[2][1].truncated = true;
+    s.click("11", Modifiers::NONE);
+    s.key(Key::A, Modifiers::COMMAND);
+    assert_eq!(s.copy_menu("11", "复制为 INSERT（2 行）"), None);
+    assert!(s.tab.error.contains("第 3 行") && s.tab.error.contains("截断"));
+}
+
+#[test]
+fn copy_sql_command_click_toggles_nonadjacent_rows_in_display_order() {
+    let mut s = sql_sheet();
+    s.tab.filter = None;
+    s.tab.filter_rows();
+    s.frame(vec![], Modifiers::NONE);
+    s.click("3", Modifiers::NONE);
+    s.click("1", Modifiers::COMMAND);
+    assert_eq!(s.copy(), "11\tkeep first\t100\r\n13\tkeep last\t300");
+    assert!(s.tab.single_row().is_none());
+    let sql = s.copy_menu("keep last", "复制为 UPDATE（2 行）").unwrap();
+    assert_eq!(sql.lines().count(), 2);
+    assert!(sql.lines().next().unwrap().ends_with("WHERE `id` = 11;"));
+    assert!(sql.ends_with("WHERE `id` = 13;"));
+    s.click("1", Modifiers::COMMAND);
+    assert_eq!(s.tab.single_row(), Some(2));
+    assert_eq!(s.copy(), "13\tkeep last\t300");
+    s.click("3", Modifiers::COMMAND);
+    assert!(s.tab.selected.is_none());
 }

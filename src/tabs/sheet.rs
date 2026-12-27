@@ -9,10 +9,7 @@ const NUM: f32 = 62.;
 
 impl Tab {
     pub(super) fn filter_rows(&mut self) {
-        self.selected = None;
-        self.view.anchor = None;
-        self.view.reveal = false;
-        self.view.drag_rows = None;
+        self.clear_selection();
         self.reset_scroll = true;
         let needle = self.filter.as_deref().unwrap_or_default().to_lowercase();
         self.matches.clear();
@@ -171,7 +168,7 @@ impl Tab {
                 .unwrap_or(CW);
             edges.push(edges[j] + width);
         }
-        let shift = ui.input(|i| i.modifiers.shift);
+        let (shift, toggle) = ui.input(|i| (i.modifiers.shift, i.modifiers.command));
         let mut reveal = None;
         let size = vec2(edges[count], RH * (self.matches.len() + 1) as f32);
         // ScrollArea handles the thumb and wheel after its content closure.
@@ -245,18 +242,36 @@ impl Tab {
                     .on_hover_cursor(CursorIcon::PointingHand);
                 let drag = label.drag_started_by(PointerButton::Primary);
                 let same_row = self.single_row() == Some(i);
-                if label.clicked() || drag {
-                    self.select_rows(i, count - 1, shift);
+                if label.clicked()
+                    || drag
+                    || label.secondary_clicked()
+                        && !block.as_ref().is_some_and(|b| b.contains_row(n))
+                {
+                    if label.clicked() && toggle && !shift {
+                        self.toggle_row(n, count - 1);
+                    } else {
+                        self.select_rows(i, count - 1, shift && !label.secondary_clicked());
+                    }
                     block = self.block();
                     if drag {
                         self.view.drag_rows = Some(true);
                     }
                     label.surrender_focus();
                 }
-                if label.double_clicked() && same_row && !busy && !shift {
+                if label.double_clicked() && same_row && !busy && !shift && !toggle {
                     details = Some(i);
                 }
-                let row_selected = block.is_some_and(|b| (b.top..=b.bottom).contains(&n));
+                if table {
+                    label.context_menu(|ui| {
+                        if ui.button("复制此行").clicked() {
+                            ui.ctx()
+                                .copy_text(Block::row(n, count).text(&g, &self.matches, false));
+                            ui.close_menu();
+                        }
+                        self.row_sql_menu(ui, block.as_ref(), n);
+                    });
+                }
+                let row_selected = block.as_ref().is_some_and(|b| b.contains_row(n));
                 draw(
                     &numbers,
                     index,
@@ -265,7 +280,7 @@ impl Tab {
                     if row_selected { BLUE } else { MUTED },
                 );
             }
-            for n in rows {
+            for n in rows.clone() {
                 let i = self.matches[n];
                 let y = origin.y + (n + 1) as f32 * RH;
                 for j in cols.clone() {
@@ -281,7 +296,8 @@ impl Tab {
                     let same_cell = self.selected == Some((i, j));
                     if r.clicked()
                         || drag
-                        || r.secondary_clicked() && !block.is_some_and(|b| b.contains(n, j))
+                        || r.secondary_clicked()
+                            && !block.as_ref().is_some_and(|b| b.contains(n, j))
                     {
                         self.pick((i, j), shift && !r.secondary_clicked());
                         block = self.block();
@@ -294,7 +310,7 @@ impl Tab {
                         inspect = Some((i, j));
                     }
                     r.context_menu(|ui| {
-                        if let Some(b) = block {
+                        if let Some(b) = &block {
                             for (title, with_header) in [
                                 ("复制    Ctrl+C", false),
                                 ("复制并包含列名    Ctrl+Shift+C", true),
@@ -310,6 +326,7 @@ impl Tab {
                                 .copy_text(Block::row(n, count).text(&g, &self.matches, false));
                             ui.close_menu();
                         }
+                        self.row_sql_menu(ui, block.as_ref(), n);
                         if ui.button("复制列名").clicked() {
                             ui.ctx().copy_text(g.headers[j].clone());
                             ui.close_menu();
@@ -355,7 +372,7 @@ impl Tab {
                             }
                         }
                     });
-                    let selected = block.is_some_and(|b| b.contains(n, j));
+                    let selected = block.as_ref().is_some_and(|b| b.contains(n, j));
                     let active = self.selected == Some((i, j));
                     let bg = if active {
                         Color32::from_rgb(198, 225, 255)
@@ -381,12 +398,21 @@ impl Tab {
                     }
                 }
             }
-            if let Some(b) = block {
-                let r = Rect::from_min_max(
-                    origin + vec2(edges[b.left], (b.top + 1) as f32 * RH),
-                    origin + vec2(edges[b.right + 1], (b.bottom + 2) as f32 * RH),
-                );
-                cells.rect_stroke(r, 0., Stroke::new(1.4, BLUE), StrokeKind::Inside);
+            if let Some(b) = &block {
+                let stroke = |top: usize, bottom: usize| {
+                    let r = Rect::from_min_max(
+                        origin + vec2(edges[b.left], (top + 1) as f32 * RH),
+                        origin + vec2(edges[b.right + 1], (bottom + 2) as f32 * RH),
+                    );
+                    cells.rect_stroke(r, 0., Stroke::new(1.4, BLUE), StrokeKind::Inside);
+                };
+                if b.row_count() == b.bottom - b.top + 1 {
+                    stroke(b.top, b.bottom);
+                } else {
+                    for n in rows.filter(|&n| b.contains_row(n)) {
+                        stroke(n, n);
+                    }
+                }
             }
             for j in cols {
                 let pk = self.columns.get(j).is_some_and(|c| c.pk);
@@ -403,7 +429,9 @@ impl Tab {
                 let rect = cell_rect(j, top);
                 let name = short(&g.headers[j], 128);
                 let caption = format!("{arrow}{}{name}", if pk { "PK  " } else { "" });
-                let highlighted = block.is_some_and(|b| (b.left..=b.right).contains(&j));
+                let highlighted = block
+                    .as_ref()
+                    .is_some_and(|b| (b.left..=b.right).contains(&j));
                 draw(
                     &headings,
                     rect,
@@ -518,6 +546,73 @@ impl Tab {
         }
         if let Some((i, j)) = inspect {
             self.open_cell(i, j);
+        }
+    }
+
+    fn row_sql_menu(&mut self, ui: &mut Ui, block: Option<&Block>, n: usize) {
+        let Some(block) = block.filter(|b| b.contains_row(n)) else {
+            return;
+        };
+        let (Some(table), Some(grid)) = (&self.table, &self.grid) else {
+            return;
+        };
+        if table.view {
+            return;
+        }
+        for (action, title, hint) in [
+            (
+                RowSql::Insert,
+                "复制为 INSERT",
+                "复制整行，跳过数据库管理的自增列、计算列等字段",
+            ),
+            (
+                RowSql::Update,
+                "复制为 UPDATE",
+                "用全部主键逐行定位，仅设置非主键、非生成字段",
+            ),
+        ] {
+            let disabled = if self.waiting.is_some() {
+                Some("请等待数据加载完成")
+            } else if action == RowSql::Update && !self.columns.iter().any(|c| c.pk) {
+                Some("当前表没有主键，无法定位记录")
+            } else {
+                None
+            };
+            let title = if block.row_count() > 1 {
+                format!("{title}（{} 行）", block.row_count())
+            } else {
+                title.to_owned()
+            };
+            if ui
+                .add_enabled(disabled.is_none(), Button::new(&title))
+                .on_disabled_hover_text(disabled.unwrap_or_default())
+                .on_hover_text(hint)
+                .clicked()
+            {
+                let mut sql = String::new();
+                for pos in block.rows() {
+                    let index = self.matches[pos];
+                    match grid.row_sql(self.p.engine, table, &self.columns, index, action) {
+                        Ok(statement) => {
+                            if !sql.is_empty() {
+                                sql.push_str("\r\n");
+                            }
+                            sql.push_str(&statement);
+                        }
+                        Err(err) => {
+                            let number = self.page * PAGE_SIZE + index + 1;
+                            self.error = format!("第 {number} 行：{err}，未复制");
+                            self.status.clear();
+                            ui.close_menu();
+                            return;
+                        }
+                    }
+                }
+                ui.ctx().copy_text(sql);
+                self.status = format!("已{title}，未执行");
+                self.error.clear();
+                ui.close_menu();
+            }
         }
     }
 

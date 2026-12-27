@@ -1,23 +1,40 @@
 use super::*;
 use crate::model::Grid;
+use std::sync::Arc;
 
 type Point = (usize, usize);
 
 // Selection endpoints use source row numbers, as do cell edits. A block uses
 // positions in the filtered list so copying never includes hidden rows.
-#[derive(Clone, Copy)]
 pub(super) struct Block {
+    picked: Option<Arc<[usize]>>,
     pub top: usize,
     pub bottom: usize,
     pub left: usize,
     pub right: usize,
 }
 impl Block {
+    pub fn contains_row(&self, row: usize) -> bool {
+        (self.top..=self.bottom).contains(&row)
+            && self
+                .picked
+                .as_ref()
+                .is_none_or(|rows| rows.binary_search(&row).is_ok())
+    }
+    pub fn rows(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.row_count()).map(|i| self.picked.as_ref().map_or(self.top + i, |rows| rows[i]))
+    }
+    pub fn row_count(&self) -> usize {
+        self.picked
+            .as_ref()
+            .map_or(self.bottom - self.top + 1, |rows| rows.len())
+    }
     pub fn contains(&self, row: usize, col: usize) -> bool {
-        (self.top..=self.bottom).contains(&row) && (self.left..=self.right).contains(&col)
+        self.contains_row(row) && (self.left..=self.right).contains(&col)
     }
     pub fn row(row: usize, cols: usize) -> Self {
         Self {
+            picked: None,
             top: row,
             bottom: row,
             left: 0,
@@ -27,7 +44,7 @@ impl Block {
     pub fn caption(&self) -> String {
         format!(
             "{} 行 × {} 列",
-            self.bottom - self.top + 1,
+            self.row_count(),
             self.right - self.left + 1
         )
     }
@@ -48,7 +65,8 @@ impl Block {
             }
             out.push_str("\r\n");
         }
-        for (n, &row) in visible[self.top..=self.bottom].iter().enumerate() {
+        for (n, pos) in self.rows().enumerate() {
+            let row = visible[pos];
             if n != 0 {
                 out.push_str("\r\n");
             }
@@ -77,22 +95,38 @@ fn field(out: &mut String, s: &str) {
 #[derive(Default)]
 pub(in crate::tabs) struct View {
     pub anchor: Option<Point>,
+    // Sorted positions in matches, only for Ctrl-clicked row selections.
+    picked: Option<Arc<[usize]>>,
     pub widths: std::collections::HashMap<(usize, usize), f32>,
     pub drag_rows: Option<bool>,
     pub reveal: bool,
 }
 
 impl Tab {
+    pub(in crate::tabs) fn clear_selection(&mut self) {
+        self.selected = None;
+        self.view.anchor = None;
+        self.view.picked = None;
+        self.view.drag_rows = None;
+        self.view.reveal = false;
+    }
     pub(in crate::tabs) fn single_row(&self) -> Option<usize> {
         let (row, _) = self.selected?;
-        self.view.anchor.is_none_or(|p| p.0 == row).then_some(row)
+        (self.view.picked.is_none() && self.view.anchor.is_none_or(|p| p.0 == row)).then_some(row)
     }
     pub(super) fn block(&self) -> Option<Block> {
         let (i, j) = self.selected?;
         let (a, b) = self.view.anchor.unwrap_or((i, j));
-        let first = self.matches.binary_search(&a).ok()?;
-        let last = self.matches.binary_search(&i).ok()?;
+        let (first, last) = if let Some(rows) = &self.view.picked {
+            (*rows.first()?, *rows.last()?)
+        } else {
+            (
+                self.matches.binary_search(&a).ok()?,
+                self.matches.binary_search(&i).ok()?,
+            )
+        };
         Some(Block {
+            picked: self.view.picked.clone(),
             top: first.min(last),
             bottom: first.max(last),
             left: b.min(j),
@@ -100,6 +134,7 @@ impl Tab {
         })
     }
     pub(super) fn pick(&mut self, point: Point, extend: bool) {
+        self.view.picked = None;
         if !extend || self.selected.is_none() {
             self.view.anchor = Some(point);
         } else if self.view.anchor.is_none() {
@@ -108,6 +143,7 @@ impl Tab {
         self.selected = Some(point);
     }
     pub(super) fn select_rows(&mut self, row: usize, last_col: usize, extend: bool) {
+        self.view.picked = None;
         let anchor = if extend {
             self.view.anchor.or(self.selected).map_or(row, |p| p.0)
         } else {
@@ -116,7 +152,29 @@ impl Tab {
         self.view.anchor = Some((anchor, 0));
         self.selected = Some((row, last_col));
     }
+    pub(super) fn toggle_row(&mut self, n: usize, last_col: usize) {
+        let mut rows: Vec<_> = self.block().map(|b| b.rows().collect()).unwrap_or_default();
+        let active = match rows.binary_search(&n) {
+            Ok(index) => {
+                rows.remove(index);
+                if rows.is_empty() {
+                    self.clear_selection();
+                    return;
+                }
+                rows[index.min(rows.len() - 1)]
+            }
+            Err(index) => {
+                rows.insert(index, n);
+                n
+            }
+        };
+        self.select_rows(self.matches[active], last_col, false);
+        if rows.len() > 1 {
+            self.view.picked = Some(rows.into());
+        }
+    }
     pub(super) fn select_all(&mut self, cols: usize) {
+        self.view.picked = None;
         if let (Some(&first), Some(&last)) = (self.matches.first(), self.matches.last()) {
             self.view.anchor = Some((first, 0));
             self.selected = Some((last, cols - 1));
@@ -127,8 +185,7 @@ impl Tab {
         let row = self.matches.binary_search(&i).ok()?;
         let mods = ui.input(|i| i.modifiers);
         if ui.input(|i| i.key_pressed(Key::Escape)) {
-            self.selected = None;
-            self.view.anchor = None;
+            self.clear_selection();
             return None;
         }
         if command(ui, true, Key::A) {

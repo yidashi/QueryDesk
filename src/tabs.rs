@@ -321,10 +321,7 @@ impl Tab {
     fn clear_grid(&mut self) {
         self.results.clear();
         self.result_index = 0;
-        self.selected = None;
-        self.view.anchor = None;
-        self.view.drag_rows = None;
-        self.view.reveal = false;
+        self.clear_selection();
         if self.table.is_none() {
             self.view.widths.clear();
         }
@@ -671,7 +668,7 @@ mod tests {
                 vec![Cell::default()],
                 vec![Cell {
                     value: Some("中文 Test".into()),
-                    truncated: false,
+                    ..Default::default()
                 }],
             ],
             ..Default::default()
@@ -877,7 +874,7 @@ mod grid_controls_tests {
                     headers: vec!["id".into()],
                     rows: vec![vec![Cell {
                         value: Some("5".into()),
-                        truncated: false,
+                        ..Default::default()
                     }]],
                     ..Default::default()
                 }

@@ -8,7 +8,8 @@ enum Choice {
 }
 
 impl Tabs {
-    pub fn bar(&mut self, ui: &mut Ui, objects: &mut bool, enabled: bool) {
+    /// Returns true when the user chose or closed a tab.
+    pub fn bar(&mut self, ui: &mut Ui, objects: &mut bool, enabled: bool) -> bool {
         let home = *objects || self.is_empty();
         let mut choice = None;
         if command(ui, enabled, Key::Tab) && !self.is_empty() {
@@ -67,7 +68,7 @@ impl Tabs {
         ui.separator();
         self.reveal = false;
         if !enabled {
-            return;
+            return false;
         }
         match choice {
             Some(Choice::Objects) => *objects = true,
@@ -87,8 +88,9 @@ impl Tabs {
                     }
                 }
             }
-            None => {}
+            None => return false,
         }
+        true
     }
 }
 
