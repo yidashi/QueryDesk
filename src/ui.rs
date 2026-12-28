@@ -50,6 +50,27 @@ fn load() -> anyhow::Result<Vec<Profile>> {
     }
     Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
+// Serialize read/check/write across windows. Use a separate lock file because
+// the two JSON files are replaced atomically and their handles change on save.
+fn lock_config(items: &[Profile], groups: &Groups) -> anyhow::Result<std::fs::File> {
+    let path = config()?.with_file_name("settings.lock");
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    let lock = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)?;
+    lock.try_lock()
+        .map_err(|e| anyhow::anyhow!("暂时无法锁定连接配置，请稍后重试。{e}"))?;
+    // Compare only persisted fields. In-memory passwords are skipped by serde.
+    anyhow::ensure!(
+        serde_json::to_vec(items)? == serde_json::to_vec(&load()?)? && groups == &Groups::load()?,
+        "连接或分组已在其他窗口修改，未覆盖磁盘配置。请重新加载连接或重启后再试。"
+    );
+    Ok(lock)
+}
+
 fn save(items: &[Profile]) -> anyhow::Result<()> {
     write_json(config()?, items)
 }
@@ -146,6 +167,21 @@ impl Form {
             ok: false,
         }
     }
+    fn duplicate(items: &[Profile], i: usize, groups: &Groups) -> Self {
+        let source = &items[i];
+        let mut p = source.clone();
+        p.clear_secrets();
+        let base = format!("{} - 副本", source.name);
+        p.name.clone_from(&base);
+        let mut number = 2;
+        while items.iter().any(|item| item.name == p.name) {
+            p.name = format!("{base} {number}");
+            number += 1;
+        }
+        let mut f = Self::new(p, None);
+        f.group = groups.group(&source.name);
+        f
+    }
     fn edit(items: &[Profile], i: usize, groups: &Groups) -> Self {
         let mut f = Self::new(items[i].clone(), Some(i));
         f.group = groups.group(&f.p.name);
@@ -161,6 +197,12 @@ impl Form {
         f
     }
     fn resolved(&self, items: &[Profile]) -> anyhow::Result<Profile> {
+        if let Some(i) = self.original {
+            anyhow::ensure!(
+                items.get(i).is_some_and(|p| p.engine == self.p.engine),
+                "已有连接不能更改数据库类型，请新建连接"
+            );
+        }
         let mut p = self.p.clone();
         p.host = p.host.trim().into();
         if p.engine == Engine::Sqlite {
@@ -200,6 +242,7 @@ impl Form {
         Ok(p)
     }
     fn commit(&self, items: &mut Vec<Profile>, groups: &mut Groups) -> anyhow::Result<Profile> {
+        let _lock = lock_config(items, groups)?;
         let mut p = self.resolved(items)?;
         if p.name.trim().is_empty() {
             p.name = format!("{}@{}:{}", p.user, p.host, p.port);
@@ -242,36 +285,6 @@ impl Form {
     fn general_ui(&mut self, ui: &mut Ui, ctx: &Context, groups: &Groups, previous: &Profile) {
         use popup::{input, label};
         let width = ui.available_width();
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.;
-            for e in Engine::ALL {
-                let active = self.p.engine == e;
-                let r = ui.add_sized(
-                    [(width - 16.) / 5., 34.],
-                    Button::new(RichText::new(engine(e)).size(13.)).selected(active),
-                );
-                if r.clicked() && !active {
-                    if e == Engine::Sqlite || self.p.engine == Engine::Sqlite {
-                        self.p.host = if e == Engine::Sqlite {
-                            String::new()
-                        } else {
-                            "localhost".into()
-                        };
-                        self.p.user.clear();
-                        self.p.database.clear();
-                        self.p.ssh = Default::default();
-                        self.p.ssh_secret.zeroize();
-                        self.remember = false;
-                    }
-                    self.p.engine = e;
-                    self.p.port = e.port();
-                    self.p.insecure = false;
-                    self.has_saved = false;
-                    self.p.password.zeroize();
-                }
-            }
-        });
-        ui.add_space(1.);
         ScrollArea::vertical()
             .id_salt("credentials")
             .max_height((ctx.screen_rect().height() - 306.).max(180.))
@@ -388,20 +401,21 @@ impl Form {
         let mut action = None;
         let mut previous = self.p.clone();
         use popup::{Popup, button};
-        let title = if self.original.is_some() {
-            "连接属性"
+        let e = self.p.engine;
+        let mode = if self.original.is_some() {
+            "编辑"
         } else {
-            "新建连接"
+            "新建"
         };
-        let caption = if self.original.is_some() {
-            "编辑本机连接配置"
+        let title = format!("{mode} {} 连接", engine(e));
+        let icon = icons::Icon::Database(e);
+        let caption = if e == Engine::Sqlite {
+            "选择本机数据库文件"
         } else {
             "配置数据库服务器与登录方式"
         };
-        let result = Popup::new(title, caption, icons::Icon::Connect, 508.).show(
-            ctx,
-            Id::new("connection"),
-            |ui| {
+        let result =
+            Popup::new(&title, caption, icon, 508.).show(ctx, Id::new("connection"), |ui| {
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut self.ssh_tab, false, "常规");
                     if self.p.engine != Engine::Sqlite {
@@ -476,8 +490,7 @@ impl Form {
                         }
                     });
                 });
-            },
-        );
+            });
         if result {
             action = Some(Action::Dismiss);
         }
@@ -494,8 +507,9 @@ enum Action {
     Group(Option<String>, bool),
     Tree(Node, Intent),
     Disconnect(String),
-    NewIn(String),
-    New(Engine),
+    New(Engine, String),
+    DuplicateConnection(usize),
+    ReloadConnections,
     Edit(usize),
     Delete(usize),
     Connect(Profile),
@@ -642,11 +656,6 @@ impl App {
                 }
                 self.action(Action::Connect(p), ctx);
             }
-            Action::NewIn(group) => {
-                let mut f = Form::new(Profile::default(), None);
-                f.group = group;
-                self.form = Some(f)
-            }
             Action::Forget(i) => self.forget = Some(i),
             Action::Group(old, remove) => {
                 if self.config_error.is_empty() {
@@ -657,14 +666,14 @@ impl App {
                 if self.config_error.is_empty() {
                     let mut next = self.groups.clone();
                     next.assign(&self.items[i].name, &name);
-                    match next.write() {
+                    match lock_config(&self.items, &self.groups).and_then(|_lock| next.write()) {
                         Ok(()) => self.groups = next,
                         Err(e) => b.error = Some((self.items[i].name.clone(), e.to_string())),
                     }
                 }
             }
-            Action::New(e) => {
-                self.form = Some(Form::new(
+            Action::New(e, group) => {
+                let mut form = Form::new(
                     Profile {
                         engine: e,
                         port: e.port(),
@@ -676,7 +685,23 @@ impl App {
                         ..Default::default()
                     },
                     None,
-                ))
+                );
+                form.group = group;
+                self.form = Some(form);
+            }
+            Action::ReloadConnections => {
+                match load().and_then(|items| Ok((items, Groups::load()?))) {
+                    Ok((items, groups)) => {
+                        self.items = items;
+                        self.groups = groups;
+                        self.config_error.clear();
+                        self.notice = format!("已加载 {} 个连接", self.items.len());
+                    }
+                    Err(e) => self.config_error = format!("无法读取连接配置，已暂停保存  {e}"),
+                }
+            }
+            Action::DuplicateConnection(i) => {
+                self.form = Some(Form::duplicate(&self.items, i, &self.groups));
             }
             Action::Edit(i) => self.form = Some(Form::edit(&self.items, i, &self.groups)),
             Action::Delete(i) => {
@@ -761,7 +786,7 @@ impl App {
                         .unwrap_or((b.p.clone(), None))
                 };
                 if p.name.is_empty() {
-                    self.form = Some(Form::new(Profile::default(), None));
+                    ctx.memory_mut(|m| m.open_popup(workspace::engine_menu_id()));
                     return;
                 }
                 let sql = table
@@ -875,7 +900,12 @@ impl App {
                     if p.name.is_empty() {
                         ui.colored_label(GREEN, "●  就绪");
                         ui.separator();
-                        ui.weak(format!("{} 个连接", self.items.len()));
+                        ui.weak(format!("{} 个连接", self.items.len()))
+                            .on_hover_ui(|ui| {
+                                if let Ok(path) = config() {
+                                    ui.label(format!("连接配置  {}", path.display()));
+                                }
+                            });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.weak("Ctrl+Q  新建查询");
                         });
@@ -971,7 +1001,7 @@ impl App {
             }
         }
         if let Some(form) = &mut self.group_form
-            && form.show(ctx, &mut self.groups)
+            && form.show(ctx, &self.items, &mut self.groups)
         {
             self.group_form = None
         }
@@ -1020,8 +1050,10 @@ impl App {
                     let p = copy.remove(i);
                     let mut next = self.groups.clone();
                     next.remove(&p.name);
-                    match vault::transaction(&WindowsVault, &[(&p, None)], || {
-                        self.groups.persist(next, &copy)
+                    match lock_config(&self.items, &self.groups).and_then(|_lock| {
+                        vault::transaction(&WindowsVault, &[(&p, None)], || {
+                            self.groups.persist(next, &copy)
+                        })
                     }) {
                         Ok(()) => {
                             self.items = copy;
@@ -1226,7 +1258,7 @@ mod tests {
         frame(&ctx, &mut app, None);
         frame(&ctx, &mut app, Some(Key::W));
         assert!(app.tabs.is_empty());
-        app.action(Action::New(Engine::SqlServer), &ctx);
+        app.action(Action::New(Engine::SqlServer, String::new()), &ctx);
         frame(&ctx, &mut app, Some(Key::Q));
         assert!(app.tabs.is_empty());
         assert_eq!(app.form.as_ref().unwrap().p.port, 1433);

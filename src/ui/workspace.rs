@@ -4,14 +4,18 @@ const BORDER: Color32 = Color32::from_rgb(218, 226, 236);
 const CHROME: Color32 = Color32::from_rgb(244, 247, 251);
 const HIGHLIGHT: Color32 = Color32::from_rgb(224, 239, 255);
 
-fn engines(ui: &mut Ui, a: &mut Option<Action>) {
+pub(super) fn engine_menu_id() -> Id {
+    Id::new("new-connection-engines")
+}
+
+pub(super) fn engines(ui: &mut Ui, a: &mut Option<Action>, group: &str) {
     ui.set_min_width(155.);
     for e in Engine::ALL {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(19.), Sense::hover());
             draw(ui.painter(), r.center(), 17., Icon::Database(e));
             if ui.button(engine(e)).clicked() {
-                *a = Some(Action::New(e));
+                *a = Some(Action::New(e, group.into()));
                 ui.close_menu();
             }
         });
@@ -37,7 +41,7 @@ impl App {
                     ui.separator();
                     menu::bar(ui, |ui| {
                         ui.menu_button("文件", |ui| {
-                            ui.menu_button("新建连接", |ui| engines(ui, a));
+                            ui.menu_button("新建连接", |ui| engines(ui, a, ""));
                             if ui.button("新建查询       Ctrl+Q").clicked() {
                                 *a = Some(Action::Query(None));
                                 ui.close_menu();
@@ -108,12 +112,12 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.;
                     let new = tool(ui, Icon::Connect, "新建连接", false, true);
-                    let id = new.id.with("engines");
+                    let id = engine_menu_id();
                     if new.clicked() {
                         ui.memory_mut(|m| m.toggle_popup(id));
                     }
                     popup_below_widget(ui, id, &new, PopupCloseBehavior::CloseOnClick, |ui| {
-                        engines(ui, a)
+                        engines(ui, a, "")
                     });
                     if tool(ui, Icon::Query, "新建查询", false, true)
                         .on_hover_text("Ctrl+Q")

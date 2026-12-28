@@ -48,9 +48,9 @@ impl Window {
         w.frame(vec![]);
         w
     }
-    fn frame(&mut self, events: Vec<Event>) {
+    fn draw(&mut self, events: Vec<Event>) -> FullOutput {
         self.time += 0.03;
-        let frame = self.ctx.run(
+        self.ctx.run(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1150., 730.))),
                 modifiers: events
@@ -67,7 +67,10 @@ impl Window {
                 ..Default::default()
             },
             |ctx| self.app.draw(ctx),
-        );
+        )
+    }
+    fn frame(&mut self, events: Vec<Event>) {
+        let frame = self.draw(events);
         self.labels.clear();
         self.objects.clear();
         for s in frame.shapes {
@@ -965,7 +968,8 @@ fn sqlite_opens_main_and_shows_tables_without_a_password_dialog() {
         .execute_batch("CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT);")
         .unwrap();
     let mut w = Window::new();
-    w.app.action(Action::New(Engine::Sqlite), &w.ctx);
+    w.app
+        .action(Action::New(Engine::Sqlite, String::new()), &w.ctx);
     let mut form = w.app.form.take().unwrap();
     form.p.host = path.display().to_string();
     let p = form.resolved(&w.app.items).unwrap();
@@ -1048,4 +1052,272 @@ fn query_shortcut_after_keyboard_tab_switch_uses_active_table() {
     assert!(!w.app.objects);
     w.press(Key::Q, Modifiers::COMMAND);
     assert!(w.object("SELECT * FROM `sales`.`orders`;").is_some());
+}
+
+impl Window {
+    fn click_painted(&mut self, label: &str, button: PointerButton) {
+        self.frame(vec![]);
+        let pos = self
+            .draw(vec![])
+            .shapes
+            .into_iter()
+            .rev()
+            .find_map(|s| match s.shape {
+                epaint::Shape::Text(t) if t.galley.text() == label => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing {label}"));
+        self.click_at(pos, button);
+    }
+
+    fn click_at(&mut self, pos: Pos2, button: PointerButton) {
+        self.frame(vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.frame(vec![Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+        self.frame(vec![]);
+    }
+
+    fn assert_locked_engine(&mut self, e: Engine, mode: &str) {
+        // The details pane behind the modal also renders a database type.
+        self.app.details = false;
+        self.frame(vec![]);
+        let f = self.app.form.as_ref().expect("connection dialog");
+        assert_eq!(f.p.engine, e);
+        assert!(self.object(&format!("{mode} {} 连接", engine(e))).is_some());
+        for other in Engine::ALL {
+            assert!(
+                self.object(engine(other)).is_none(),
+                "unexpected type button {other:?}"
+            );
+        }
+        assert_eq!(self.object("SSH 隧道").is_some(), e != Engine::Sqlite);
+        assert_eq!(
+            self.object("SQLite 数据库文件").is_some(),
+            e == Engine::Sqlite
+        );
+        assert_eq!(self.app.w.pending, 0);
+    }
+}
+
+#[test]
+fn new_connection_toolbar_locks_type_until_cancel() {
+    let mut w = Window::new();
+    for e in Engine::ALL {
+        w.click_painted("新建连接", PointerButton::Primary);
+        w.click_painted(engine(e), PointerButton::Primary);
+        w.assert_locked_engine(e, "新建");
+        assert_eq!(w.app.form.as_ref().unwrap().p.port, e.port());
+        w.click_painted("取消", PointerButton::Primary);
+        assert!(w.app.form.is_none());
+        assert_eq!(w.app.items.len(), 1);
+    }
+}
+
+#[test]
+fn new_connection_from_navigation_and_empty_query_asks_for_type_first() {
+    let mut w = Window::new();
+    w.click_painted("＋", PointerButton::Primary);
+    assert!(w.app.form.is_none());
+    w.click_painted("PostgreSQL", PointerButton::Primary);
+    w.assert_locked_engine(Engine::PostgreSql, "新建");
+    w.press(Key::Escape, Modifiers::NONE);
+    w.app.browser = Browser::default();
+    w.press(Key::Q, Modifiers::COMMAND);
+    assert!(w.app.form.is_none());
+    w.click_painted("SQL Server", PointerButton::Primary);
+    w.assert_locked_engine(Engine::SqlServer, "新建");
+}
+
+#[test]
+fn new_connection_group_menu_retains_group_when_selecting_type() {
+    let mut w = Window::new();
+    w.app.groups.assign("Server-A", "Team");
+    w.click_painted("Team  (1)", PointerButton::Secondary);
+    w.click_painted("新建连接", PointerButton::Primary);
+    assert!(w.app.form.is_none());
+    w.click_painted("SQLite", PointerButton::Primary);
+    w.assert_locked_engine(Engine::Sqlite, "新建");
+    assert_eq!(w.app.form.as_ref().unwrap().group, "Team");
+}
+
+#[test]
+fn new_connection_file_menu_locks_type() {
+    let mut w = Window::new();
+    w.click_painted("文件", PointerButton::Primary);
+    w.click_painted("新建连接", PointerButton::Primary);
+    w.click_painted("MariaDB", PointerButton::Primary);
+    w.assert_locked_engine(Engine::MariaDb, "新建");
+    w.press(Key::Escape, Modifiers::NONE);
+    assert!(w.app.form.is_none());
+}
+
+#[test]
+fn edit_connection_locks_type_and_preserves_custom_settings() {
+    for e in Engine::ALL {
+        let mut w = Window::new();
+        let p = &mut w.app.items[0];
+        p.engine = e;
+        p.port = if e == Engine::Sqlite { 0 } else { 15433 };
+        w.app.groups.assign("Server-A", "Team");
+        w.frame(vec![]);
+        let pos = w.find("Server-A").unwrap().center();
+        w.click_at(pos, PointerButton::Secondary);
+        w.click_painted("编辑连接", PointerButton::Primary);
+        w.assert_locked_engine(e, "编辑");
+        let f = w.app.form.as_ref().unwrap();
+        assert_eq!(f.original, Some(0));
+        assert_eq!(f.group, "Team");
+        assert_eq!(f.p.port, w.app.items[0].port);
+        if e != Engine::Sqlite {
+            w.click_painted("SSH 隧道", PointerButton::Primary);
+            assert!(w.app.form.as_ref().unwrap().ssh_tab);
+            w.click_painted("常规", PointerButton::Primary);
+            w.assert_locked_engine(e, "编辑");
+        }
+        w.press(Key::Escape, Modifiers::NONE);
+        assert!(w.app.form.is_none());
+        assert_eq!(w.app.items[0].engine, e);
+    }
+}
+
+#[test]
+fn edit_connection_rejects_engine_changes_but_allows_other_fields() {
+    let original = Profile::default();
+    let mut f = Form::new(original.clone(), Some(0));
+    f.p.host = "example.invalid".into();
+    f.p.port = 3310;
+    f.p.user = "dev".into();
+    let items = [original];
+    let edited = f.resolved(&items).unwrap();
+    assert_eq!(edited.port, 3310);
+    assert_eq!(edited.host, "example.invalid");
+    assert_eq!(edited.user, "dev");
+    f.p.engine = Engine::MariaDb;
+    assert!(f.resolved(&items).is_err());
+}
+
+#[test]
+fn copy_connection_opens_independent_draft_and_skips_credentials() {
+    let mut w = Window::new();
+    let p = &mut w.app.items[0];
+    p.port = 15433;
+    p.user = "dev".into();
+    p.insecure = true;
+    p.ssh.enabled = true;
+    p.ssh.host = "gateway.invalid".into();
+    p.ssh.fingerprint = "test-pin".into();
+    p.password = "test-only".into();
+    p.ssh_secret = "test-only-ssh".into();
+    w.app.groups.assign("Server-A", "Team");
+    w.app.items.push(Profile {
+        name: "Server-A - 副本".into(),
+        ..Default::default()
+    });
+    w.frame(vec![]);
+    let pos = w.find("Server-A").unwrap().center();
+    w.click_at(pos, PointerButton::Secondary);
+    w.click_painted("复制连接", PointerButton::Primary);
+    w.assert_locked_engine(Engine::MySql, "新建");
+    let f = w.app.form.as_mut().unwrap();
+    assert!(f.original.is_none() && !f.remember && !f.has_saved);
+    assert_eq!(f.group, "Team");
+    assert_eq!(f.p.name, "Server-A - 副本 2");
+    let mut expected = w.app.items[0].clone();
+    expected.name = f.p.name.clone();
+    expected.clear_secrets();
+    assert!(f.p == expected);
+    f.p.host = "other.invalid".into();
+    w.press(Key::Escape, Modifiers::NONE);
+    assert!(w.app.form.is_none());
+    assert_eq!(w.app.items.len(), 2);
+    assert_eq!(w.app.items[0].host, "localhost");
+    assert!(!w.app.items[0].password.is_empty());
+    assert_eq!(w.app.w.pending, 0);
+}
+
+#[test]
+fn stale_connection_window_cannot_replace_restored_profiles() {
+    #[cfg(windows)]
+    let _guard = vault::TEST_STORE.lock().unwrap();
+    let mut w = App::new();
+    let restored = Profile {
+        name: "restored".into(),
+        ..Default::default()
+    };
+    save(std::slice::from_ref(&restored)).unwrap();
+    let f = Form::new(
+        Profile {
+            name: format!("synthetic-{:?}", std::time::SystemTime::now()),
+            ..Default::default()
+        },
+        None,
+    );
+    assert!(f.commit(&mut w.items, &mut w.groups).is_err());
+    assert!(w.items.is_empty());
+    assert!(load().unwrap() == [restored]);
+}
+
+#[test]
+fn stale_connection_window_cannot_replace_new_groups() {
+    let mut w = Window::new();
+    save(&w.app.items).unwrap();
+    let mut groups = Groups::default();
+    groups.assign("Server-A", "updated");
+    groups.write().unwrap();
+    w.app.action(Action::Move(0, "other".into()), &w.ctx);
+    assert!(w.app.browser.error.is_some());
+    assert!(Groups::load().unwrap() == groups);
+}
+
+#[test]
+fn empty_connection_list_can_reload_restored_files_without_restart() {
+    let mut w = Window::new();
+    w.app = App::new();
+    save(&[Profile {
+        name: "restored".into(),
+        ..Default::default()
+    }])
+    .unwrap();
+    let mut groups = Groups::default();
+    groups.assign("restored", "Team");
+    groups.write().unwrap();
+    w.click_painted("重新加载连接", PointerButton::Primary);
+    assert_eq!(w.app.items.len(), 1);
+    assert!(w.find("restored").is_some());
+    assert_eq!(w.app.groups.group("restored"), "Team");
+    assert_eq!(w.app.w.pending, 0);
+}
+
+#[test]
+fn copy_connection_saves_as_a_separate_profile_across_restarts() {
+    #[cfg(windows)]
+    let _guard = vault::TEST_STORE.lock().unwrap();
+    let mut app = App::new();
+    let original = Profile {
+        name: format!("copy-test-{:?}", std::time::SystemTime::now()),
+        password: "session-only".into(),
+        ..Default::default()
+    };
+    app.items.push(original.clone());
+    app.groups.assign(&original.name, "Team");
+    save(&app.items).unwrap();
+    app.groups.write().unwrap();
+    let mut f = Form::duplicate(&app.items, 0, &app.groups);
+    f.p.port = 3307;
+    f.commit(&mut app.items, &mut app.groups).unwrap();
+    let reopened = App::new();
+    assert_eq!(reopened.items.len(), 2);
+    assert_eq!(reopened.items[0].name, original.name);
+    assert_eq!(reopened.items[0].port, original.port);
+    assert_eq!(reopened.items[1].port, 3307);
+    assert_eq!(reopened.groups.group(&f.p.name), "Team");
+    assert!(reopened.items.iter().all(|p| p.password.is_empty()));
 }

@@ -118,7 +118,7 @@ impl GroupForm {
             error: String::new(),
         }
     }
-    pub fn show(&mut self, ctx: &Context, groups: &mut Groups) -> bool {
+    pub fn show(&mut self, ctx: &Context, items: &[Profile], groups: &mut Groups) -> bool {
         let mut close = false;
         let title = if self.delete {
             "删除分组"
@@ -171,7 +171,8 @@ impl GroupForm {
                         self.original.as_deref(),
                         (!self.delete).then_some(self.name.trim()),
                     )
-                    .and_then(|_| next.write());
+                    .and_then(|_| lock_config(items, groups))
+                    .and_then(|_lock| next.write());
                 match result {
                     Ok(()) => {
                         *groups = next;

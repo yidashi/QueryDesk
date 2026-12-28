@@ -677,9 +677,9 @@ impl Browser {
                         self.set_open(&Node::Group(group.into()), false);
                     }
                 }
-                if ui.button("＋").on_hover_text("新建连接").clicked() {
-                    *action = Some(Action::New(Engine::MySql))
-                }
+                ui.menu_button("＋", |ui| workspace::engines(ui, action, ""))
+                    .response
+                    .on_hover_text("新建连接");
             });
         });
         ui.separator();
@@ -746,10 +746,9 @@ impl Browser {
                         action,
                     ) {
                         r.context_menu(|ui| {
-                            if ui.button("新建连接").clicked() {
-                                *action = Some(Action::NewIn(group.into()));
-                                ui.close_menu()
-                            }
+                            ui.menu_button("新建连接", |ui| {
+                                workspace::engines(ui, action, group)
+                            });
                             if !group.is_empty() {
                                 if ui.button("重命名分组").clicked() {
                                     *action = Some(Action::Group(Some(group.into()), false));
@@ -813,6 +812,10 @@ impl Browser {
                                     *action = Some(Action::Edit(i));
                                     ui.close_menu()
                                 }
+                                if ui.button("复制连接").clicked() {
+                                    *action = Some(Action::DuplicateConnection(i));
+                                    ui.close_menu()
+                                }
                                 if ui.button("删除连接…").clicked() {
                                     *action = Some(Action::Delete(i));
                                     ui.close_menu()
@@ -826,12 +829,14 @@ impl Browser {
                         }
                     }
                 }
-                if !found {
-                    ui.weak(if items.is_empty() {
-                        "尚未保存连接"
-                    } else {
-                        "无匹配连接"
-                    });
+                if items.is_empty() {
+                    ui.weak("当前没有加载连接");
+                    if ui.button("重新加载连接").clicked() {
+                        self.search.clear();
+                        *action = Some(Action::ReloadConnections);
+                    }
+                } else if !found {
+                    ui.weak("无匹配连接");
                 }
             });
     }

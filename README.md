@@ -4,19 +4,19 @@
 
 QueryDesk 是用 Rust 和 egui 开发的桌面数据库客户端，支持 MySQL、SQL Server、PostgreSQL、SQLite 和 MariaDB。你可以在一个窗口里查表、写 SQL、修改表结构，也可以把选中的表复制到另一个数据库。
 
-**0.20.4** · Windows x64 / macOS · 简体中文界面 · [Apache-2.0](LICENSE)
+**0.20.7** · Windows x64 / macOS · 简体中文界面 · [Apache-2.0](LICENSE)
 
 ## 下载安装
 
-**升级到 0.20.4**　使用 0.20.x 旧版时，打开「帮助 → 检查更新」。使用 0.19.2 或更早版本时，请先保存查询、退出旧版，再手动安装本版。
+**升级到 0.20.7**　使用 0.20.x 旧版时，打开「帮助 → 检查更新」。使用 0.19.2 或更早版本时，请先保存查询、退出旧版，再手动安装本版。
 
 | 平台 | 下载 | 如何启动 |
 | --- | --- | --- |
-| Windows x64 | [安装版](https://github.com/yidashi/QueryDesk/releases/download/v0.20.4/QueryDesk-0.20.4-Windows-x64-Setup.exe) · [免安装 ZIP](https://github.com/yidashi/QueryDesk/releases/download/v0.20.4/QueryDesk-0.20.4-Windows-x64-Portable.zip) | 运行安装程序，或解压后双击 `QueryDesk.exe`。 |
-| Mac · Apple 芯片（M 系列） | [ARM64 版 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.20.4/QueryDesk-0.20.4-macOS-arm64.dmg) | 打开磁盘映像，将 QueryDesk 拖入「应用程序」。 |
-| Mac · Intel 芯片 | [Intel 版 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.20.4/QueryDesk-0.20.4-macOS-x86_64.dmg) | 打开磁盘映像，将 QueryDesk 拖入「应用程序」。 |
+| Windows x64 | [安装版](https://github.com/yidashi/QueryDesk/releases/download/v0.20.7/QueryDesk-0.20.7-Windows-x64-Setup.exe) · [免安装 ZIP](https://github.com/yidashi/QueryDesk/releases/download/v0.20.7/QueryDesk-0.20.7-Windows-x64-Portable.zip) | 运行安装程序，或解压后双击 `QueryDesk.exe`。 |
+| Mac · Apple 芯片（M 系列） | [ARM64 版 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.20.7/QueryDesk-0.20.7-macOS-arm64.dmg) | 打开磁盘映像，将 QueryDesk 拖入「应用程序」。 |
+| Mac · Intel 芯片 | [Intel 版 DMG](https://github.com/yidashi/QueryDesk/releases/download/v0.20.7/QueryDesk-0.20.7-macOS-x86_64.dmg) | 打开磁盘映像，将 QueryDesk 拖入「应用程序」。 |
 
-[版本说明](https://github.com/yidashi/QueryDesk/releases/tag/v0.20.4) · [SHA-256 校验值](https://github.com/yidashi/QueryDesk/releases/download/v0.20.4/SHA256SUMS.txt) · Windows 程序未做发布者签名。Mac 应用使用临时签名，未经 Apple 公证。记住密码仅支持 Windows。
+[版本说明](https://github.com/yidashi/QueryDesk/releases/tag/v0.20.7) · [SHA-256 校验值](https://github.com/yidashi/QueryDesk/releases/download/v0.20.7/SHA256SUMS.txt) · Windows 程序未做发布者签名。Mac 应用使用临时签名，未经 Apple 公证。记住密码仅支持 Windows。
 
 ### 检查更新
 
@@ -68,12 +68,15 @@ QueryDesk 是用 Rust 和 egui 开发的桌面数据库客户端，支持 MySQL�
 | 任务 | 操作 |
 | --- | --- |
 | 管理连接 | 按环境分组，直连或使用 SSH 隧道。Windows 可将密码存入凭据管理器。 |
+| 复制连接 | 右键连接选择「复制连接」，调整名称和配置后保存。副本不带密码。数据库类型在创建和编辑时锁定，需要更换类型请新建连接。 |
 | 查找数据 | 按列排序、组合筛选条件，或用 `Ctrl+F` 查找当前页中的记录。 |
 | 编辑数据 | 双击可编辑的单元格，核对原值和新值后提交。支持逐行新增、删除及冲突检查。 |
 | 复制 SQL | 在表数据页按住 Shift 连选或按住 Ctrl（Mac 用 ⌘）点行号多选，右键复制为 INSERT 或 UPDATE。每行生成一条语句，UPDATE 按主键定位。 |
 | 设计表 | 右键选择「设计表」，搜索字段、修改默认值、管理主键和索引，提交前预览 SQL。 |
 | 导出 CSV | 导出当前预览，或重新读取整张表。导出全部查询结果会重新执行 SQL。 |
 | 切换标签 | `Ctrl+Tab` 切换到下一页，`Ctrl+W` 关闭当前文档，`F8` 在「对象」和上次使用的标签之间切换。 |
+
+列表为空时可在导航窗格点击「重新加载连接」。将鼠标悬停在底部连接数量上可查看当前配置文件路径。
 
 ### 跨连接复制表
 

@@ -1,6 +1,6 @@
 [package]
 name = "querydesk"
-version = "0.20.4"
+version = "0.20.7"
 edition = "2024"
 description = "A desktop SQL client for MySQL, SQL Server, PostgreSQL, SQLite and MariaDB"
 repository = "https://github.com/yidashi/QueryDesk"
